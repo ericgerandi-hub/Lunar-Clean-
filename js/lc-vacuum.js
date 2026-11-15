@@ -294,7 +294,7 @@
   // cfg: {kind: 'scoop'|'vac', radius, rate, period, reach, repaired, room, glitRatio, fill, sunlit, hidden}
   V.update = function (dt, t, cam, fire, cfg, onSuck) {
     const g = groups[tool], ps = POSE[tool];
-    g.visible = !cfg.hidden;
+    g.visible = !cfg.hidden && !cfg.offhand;
     if (cfg.hidden) { V.target.hit = false; V.intensity = 0; LC.Audio.setVac(0, 0, false); updateParticles(dt); ring.visible = false; return; }
     findTarget(cam, cfg.reach);
     const full = cfg.room <= 0.0001;
@@ -391,6 +391,7 @@
       tmp.sub(cam.position).normalize().multiplyScalar(dist * 1.05).add(cam.position);
       V.nozzleWorld.copy(tmp);
     }
+    if (cfg.nozzle) V.nozzleWorld.copy(cfg.nozzle);   // Staub fliegt in die Düse am Saugarm
 
     updateParticles(dt);
     updateRing(cfg.radius, t, full);

@@ -209,8 +209,8 @@
     if (!p) return;
     switch (m.t) {
       case 'p':
-        setPState(id, m.s, m.b); p.g = m.g || null;
-        N.toGuest(null, { t: 'p', id, s: m.s, b: m.b, g: m.g }, id);
+        setPState(id, m.s, m.b); p.g = m.g || null; p.a = m.a || null;
+        N.toGuest(null, { t: 'p', id, s: m.s, b: m.b, g: m.g, a: m.a }, id);
         break;
       case 'o':
         if (!Array.isArray(m.o)) break;
@@ -290,7 +290,7 @@
     }
     if (!MP.ready) return;
     switch (m.t) {
-      case 'p': setPState(m.id, m.s, m.b); if (MP.players[m.id]) MP.players[m.id].g = m.g || null; break;
+      case 'p': setPState(m.id, m.s, m.b); if (MP.players[m.id]) { MP.players[m.id].g = m.g || null; MP.players[m.id].a = m.a || null; } break;
       case 'o': if (Array.isArray(m.o)) applyOps(m.o, true); break;
       case 'w': applyWorld(m); break;
       case 'ev': ctx.event(m); break;
@@ -434,6 +434,7 @@
     const st = ctx.pstate(), m = { t: 'p', s: st };
     if (BG.driving && MP.drv === MP.id) m.b = [+BG.pos.x.toFixed(2), +BG.pos.z.toFixed(2), +BG.heading.toFixed(3), +BG.speed.toFixed(2), +BG.suck.toFixed(2)];
     if (GD.driving && MP.gdrv === MP.id) m.g = [+GD.pos.x.toFixed(2), +GD.pos.y.toFixed(2), +GD.pos.z.toFixed(2), +GD.heading.toFixed(3), +GD.suck.toFixed(2)];
+    { const a = ctx.armState && ctx.armState(); if (a) m.a = a; }
     if (MP.host) { m.id = 'H'; N.toGuest(null, m); } else N.toHost(m);
     if (ops.length) { send({ t: 'o', c: W.sec, o: ops }); ops = []; }
     if (MP.guest && myOps.length > 1500) myOps.splice(0, myOps.length - 1000);
@@ -469,11 +470,17 @@
     const d = MP.drv, rp = d && d !== MP.id ? MP.players[d] : null;
     if (rp && rp.b && BG.here() && !BG.driving) { BG.busy = true; BG.remote(dt, rp.b[0], rp.b[1], rp.b[2], rp.b[3], rp.b[4]); }
     else if (BG.busy) { BG.busy = false; BG.speed = 0; BG.suck = 0; }
+    if (BG.here() && ctx.ridingBuggy && !ctx.ridingBuggy()) {
+      let a = null; for (const k in MP.players) { const q = MP.players[k]; if (q.a) { a = q.a; break; } }
+      armP.set(a ? a[0] : 0, a ? a[1] : 0, a ? a[2] : 0);
+      BG.setArm(dt, !!a, a ? armP : null, a ? (+a[3] || 0) : 0);
+    }
     const gp = MP.gdrv && MP.gdrv !== MP.id ? MP.players[MP.gdrv] : null;
     if (gp && gp.g && GD.owned && !GD.driving) { GD.busy = true; GD.remote(dt, gp.g[0], gp.g[1], gp.g[2], gp.g[3], gp.g[4]); }
     else if (GD.busy) { GD.busy = false; GD.suck = 0; }
     updatePlayers(dt, time);
   };
+  const armP = new THREE.Vector3();
   MP.TOOL_IDS = TOOL_IDS;
 
   LC.MP = MP;

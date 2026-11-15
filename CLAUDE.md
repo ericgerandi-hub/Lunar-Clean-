@@ -66,7 +66,12 @@ Spielplan (alle Entscheidungen des Nutzers): https://claude.ai/artifact/FeVhH9CZ
   Alte Spielstände (`gv` < 3) werden beim Laden verschoben (Sektor-2-Koordinaten + `W.C[2]`). Krater-Listen, Flächen (`W.addFlat(…, n)`) sind relativ zum Krater.
 - Putzroboter (seit 0.7.0): frei ab Sektor 1 blitzblank (`cond: 'sectorDone'`), arbeiten überall (Abgabe am Lager des Kraters, in dem sie stehen); im Mehrspieler rechnet sie der Gastgeber (`RB.net/netApply` in `w`), nur er packt sie ein.
 - Staub ist eine sichtbare Schicht: der Boden-Shader hebt staubige Stellen um `uThick` (0,24 m) an. Start-Animation: `#loading` in index.html (reines CSS).
-- Mitfahren im Buggy (Mehrspieler): `riding` in lc-main.js, Merker 16 im Spieler-Zustand; der Beifahrer hat den Bordsauger (saugt in den Laderaum).
+- Mitfahren im Buggy (Mehrspieler): `riding` in lc-main.js, Merker 16 im Spieler-Zustand.
+  Seit 0.16.0 bedient der Beifahrer einen ausfahrbaren **Saugarm** am Mast vorn rechts (`ARM_B` in lc-buggy.js): `BG.setArm(dt, an, zielPunkt, staerke)` dreht ihn (Euler 'YXZ', lokales +Z zeigt zum Ziel)
+  und schiebt das Teleskopstueck aus; `BG.armNozzle` = Weltposition der Duese, `BG.ARM_REACH` = 11 m. In lc-main.js: `vcfg.offhand` (Handmodell aus, Saugen laeuft weiter, Flag in lc-vacuum.js),
+  `vcfg.nozzle` lenkt die Partikel zur Duese, `vcfg.reach = BG.ARM_REACH`. Mehrspieler: `ctx.armState()` schickt `[x,y,z,staerke]` im Feld `a` der `p`-Nachricht, andere treiben den Arm in `MP.update`.
+- Ruckeln beim Mitfahren (behoben in 0.16.0): zwei Ursachen. 1) `BG.remote`/`GD.remote` rechnen zwischen zwei Netz-Meldungen mit Kurs und Tempo weiter (Koppelnavigation), statt nur zum alten Ziel zu lerpen.
+  2) Die Kamera wurde gesetzt, bevor sich das Fahrzeug im selben Bild bewegte -> `camRefresh` in lc-main.js zieht sie am Ende von `update()` nach; der Beifahrer sitzt jetzt ueber `BG.seatEye` direkt im Buggy.
 - Schwebegleiter (seit 0.10.0, `lc-glider.js`, `UP.glider`): Leertaste/C hoch/runter, Saugrüssel unter `SUCK_ALT` (Stärke `GD.pull()`), Laderaum, Entladen auf Landeplatz/Station. Mitflieger: `riding === 'glider'`.
   Höchstgeschwindigkeit `GD.TOP` (34 m/s seit 0.15.0; begrenzt wird in der Praxis durch Schub/Luftwiderstand in `GD.drive`).
   Mehrspieler wie beim Buggy: `MP.gdrv`, Nachrichten `gin`/`gout`, Lage im Feld `g` der Spieler- und `w`-Nachricht, Merker 32 (fliegt) / 64 (fliegt mit).

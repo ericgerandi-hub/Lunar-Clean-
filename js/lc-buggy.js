@@ -13,11 +13,17 @@
   BG.station = BG.stations[1];
   BG.sec = 1;                  // in welchem Sektor der Buggy steht
   BG.headR = 2.2;              // Radius der Saugfläche
+  BG.ARM_REACH = 11;           // so weit reicht der Saugarm des Beifahrers (m)
   BG.TOP = 18;                 // Höchstgeschwindigkeit (m/s)
   BG.park = { x: 14.5, z: 17, heading: 2.5 };
   BG.HOSE_RANGE = 16;
   const HEAD_DIST = 2.35, RADIUS = 1.5;
   let scene, car, wheels = [], fill, shadow, headL, cabinL, hose, hoseMat, pitch = 0, roll = 0;   // cabinL = Material der Deckenleiste
+  let arm, armA, armB, armHead, armRing; const armRings = [];
+  const ARM_B = { x: 0.99, y: 1.58, z: -1.28 };       // Sockel des Saugarms auf einem Mast vorn rechts
+  const armT = new THREE.Vector3(), armRest = new THREE.Vector3(1.5, 0.5, -2.6), armCur = new THREE.Vector3(1.5, 0.5, -2.6);
+  let armOn = 0, net = null;
+  const armInv = new THREE.Matrix4();
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), q1 = new THREE.Quaternion(), e1 = new THREE.Euler(0, 0, 0, 'YXZ');
   BG.headWorld = new THREE.Vector3(); BG.hopperWorld = new THREE.Vector3();
 
@@ -97,13 +103,30 @@
     add(new THREE.CylinderGeometry(0.07, 0.09, 0.16, 10), mDark, 0.6, 1.2, -0.2);
     add(tube(0.3, 0.025), mSteel, 0.6, 1.36, -0.2, 0.25);
     add(new THREE.SphereGeometry(0.06, 10, 8), mOrange, 0.63, 1.5, -0.24);
-    add(new THREE.CylinderGeometry(0.12, 0.15, 0.3, 12), mDark, HW + 0.12, 1.3, -0.3);
-    add(new THREE.SphereGeometry(0.14, 14, 10), mOrange, HW + 0.12, 1.5, -0.3);
-    add(new THREE.CylinderGeometry(0.075, 0.095, 1.1, 12), mSteel, HW + 0.12, 1.42, -0.95, 0.45);
-    add(new THREE.CylinderGeometry(0.16, 0.1, 0.2, 14), mDark, HW + 0.12, 1.15, -1.46, 0.45);
-    add(new THREE.TorusGeometry(0.16, 0.025, 8, 18), new THREE.MeshStandardMaterial({ color: 0, emissive: 0x4fe3ff, emissiveIntensity: 1.4 }), HW + 0.12, 1.11, -1.53, 1.1);
-    { const hc = new THREE.CatmullRomCurve3([new THREE.Vector3(HW + 0.12, 1.5, -0.28), new THREE.Vector3(HW + 0.2, 1.95, 0.1), new THREE.Vector3(HW + 0.1, 2.15, 0.7), new THREE.Vector3(0.74, 1.95, 1.1), new THREE.Vector3(0.6, 1.75, 1.25)]);
+    // Sockel des Saugarms auf der rechten Flanke
+    add(new THREE.CylinderGeometry(0.09, 0.12, 0.62, 12), mDark, ARM_B.x, ARM_B.y - 0.33, ARM_B.z);
+    add(box(0.42, 0.07, 0.34), mOrange, ARM_B.x, ARM_B.y - 0.62, ARM_B.z);
+    add(new THREE.SphereGeometry(0.15, 14, 10), mOrange, ARM_B.x, ARM_B.y, ARM_B.z);
+    // Schlauch vom Sockel in den Laderaum
+    { const hc = new THREE.CatmullRomCurve3([new THREE.Vector3(ARM_B.x, ARM_B.y - 0.1, ARM_B.z + 0.08), new THREE.Vector3(HW + 0.16, 1.3, -0.7), new THREE.Vector3(HW + 0.2, 1.5, 0.1), new THREE.Vector3(HW + 0.12, 2.0, 0.75), new THREE.Vector3(0.74, 1.95, 1.1), new THREE.Vector3(0.6, 1.75, 1.25)]);
       add(new THREE.TubeGeometry(hc, 24, 0.05, 8), mRubber, 0, 0, 0); }
+    // ---- ausfahrbarer Saugarm: zeigt dorthin, wohin der Beifahrer schaut ----
+    arm = new THREE.Object3D(); arm.position.set(ARM_B.x, ARM_B.y, ARM_B.z); arm.rotation.order = 'YXZ'; car.add(arm);
+    const zTube = (r1, r2, len, mat) => {                        // Rohr entlang der eigenen +Z-Achse, Länge 1 ab z = 0
+      const gm = new THREE.CylinderGeometry(r1, r2, len, 12); gm.rotateX(Math.PI / 2); gm.translate(0, 0, len / 2);
+      const m = new THREE.Mesh(gm, mat); m.castShadow = true; return m;
+    };
+    armA = zTube(0.085, 0.1, 1, mSteel); arm.add(armA);                  // festes Stück
+    armB = zTube(0.062, 0.072, 1, mWhite); arm.add(armB);                // ausfahrbares Stück
+    armHead = new THREE.Object3D(); arm.add(armHead);
+    { const h = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.1, 0.24, 14), mDark); h.rotation.x = Math.PI / 2; h.castShadow = true; armHead.add(h);
+      armRing = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.028, 8, 18), new THREE.MeshStandardMaterial({ color: 0, emissive: 0x4fe3ff, emissiveIntensity: 0.6 }));
+      armRing.position.z = 0.1; armHead.add(armRing);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.16, 10), mOrange); col.rotation.x = Math.PI / 2; col.position.z = -0.16; armHead.add(col); }
+    for (let i = 0; i < 3; i++) {                                        // Balgringe auf dem festen Stück
+      const r = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.022, 6, 14), mRubber); r.position.z = 0.22 + i * 0.22; arm.add(r); armRings.push(r);
+    }
+    arm.visible = false;
     // Innenlicht: leuchtende Deckenleiste (kostet keine zusaetzliche Lichtquelle)
     cabinL = new THREE.MeshStandardMaterial({ color: 0x14161a, emissive: 0xdce8ff, emissiveIntensity: 0.5 });
     add(box(0.62, 0.05, 0.2), cabinL, 0, RY - 0.08, CZ);
@@ -270,15 +293,48 @@
 
   // Mehrspieler: ein Mitspieler fährt – Buggy weich an dessen gemeldete Stelle ziehen
   BG.busy = false;
+  // Saugarm des Beifahrers: zeigt auf den Punkt, den er anvisiert, und faehrt dorthin aus
+  BG.armNozzle = new THREE.Vector3();
+  BG.setArm = function (dt, on, p, power) {
+    armOn += ((on ? 1 : 0) - armOn) * Math.min(1, dt * 6);
+    if (!arm) return;
+    arm.visible = armOn > 0.02; if (!arm.visible) return;
+    if (on && p) { armInv.copy(car.matrixWorld).invert(); armT.copy(p).applyMatrix4(armInv); }
+    else armT.copy(armRest);
+    armCur.lerp(armT, Math.min(1, dt * (on ? 8 : 4)));
+    const dx = armCur.x - ARM_B.x, dy = armCur.y - ARM_B.y, dz = armCur.z - ARM_B.z;
+    const raw = Math.max(0.001, Math.hypot(dx, dy, dz)), len = U.clamp(raw, 1, BG.ARM_REACH);
+    arm.rotation.set(-Math.asin(U.clamp(dy / raw, -1, 1)), Math.atan2(dx, dz), 0);
+    const a = Math.min(1.1, len * 0.45);
+    armA.scale.z = a;
+    armB.position.z = a - 0.08; armB.scale.z = Math.max(0.06, len - a - 0.12);
+    armHead.position.z = len - 0.12;
+    for (let i = 0; i < armRings.length; i++) armRings[i].position.z = 0.18 + i * Math.max(0.1, (a - 0.3) / 2);
+    armRing.material.emissiveIntensity = 0.5 + (power || 0) * 2.2;
+    car.updateMatrixWorld(); arm.updateMatrixWorld(true);
+    BG.armNozzle.set(0, 0, len).applyMatrix4(arm.matrixWorld);
+  };
+
+  // Mehrspieler: zwischen zwei Meldungen rechnet der Buggy weiter, sonst ruckelt das Bild
   BG.remote = function (dt, x, z, heading, speed, suck) {
-    const p = BG.pos, k = Math.min(1, dt * 10);
-    if (Math.hypot(x - p.x, z - p.z) > 12) { p.x = x; p.z = z; BG.heading = heading; }
-    p.x += (x - p.x) * k; p.z += (z - p.z) * k;
-    let dh = heading - BG.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); BG.heading += dh * k;
+    const p = BG.pos;
+    if (!net) net = { x: x, z: z, h: heading, lx: x, lz: z, lh: heading, age: 0 };
+    if (x !== net.lx || z !== net.lz || heading !== net.lh) {       // neue Meldung
+      net.x = x; net.z = z; net.h = heading; net.lx = x; net.lz = z; net.lh = heading; net.age = 0;
+    } else if (net.age < 0.5) {                                      // dazwischen selbst weiterfahren
+      net.age += dt; net.x += -Math.sin(net.h) * speed * dt; net.z += -Math.cos(net.h) * speed * dt;
+    }
+    if (Math.hypot(net.x - p.x, net.z - p.z) > 12) { p.x = net.x; p.z = net.z; BG.heading = net.h; }
+    const k = Math.min(1, dt * 12);
+    p.x += (net.x - p.x) * k; p.z += (net.z - p.z) * k;
+    let dh = net.h - BG.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); BG.heading += dh * Math.min(1, dt * 10);
     BG.speed = speed; BG.suck = suck;
     settle(dt, false);
     for (let i = 0; i < 4; i++) wheels[i].rotation.x -= speed * dt / 0.54;
   };
+
+  // Augenhöhe des Beifahrersitzes in Weltkoordinaten (direkt aus der Lage des Buggys)
+  BG.seatEye = function (out) { car.updateMatrixWorld(); out.set(0.38, 2.02, -0.02).applyMatrix4(car.matrixWorld); };
 
   BG.applyCamera = function (cam, outside) {
     if (outside) { LC.chase(cam, BG.pos, BG.heading + BG.lookYaw, BG.lookPitch, 7.6, 1.6); return; }

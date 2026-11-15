@@ -154,8 +154,17 @@
   };
 
   // Mehrspieler: ein Mitspieler fliegt
+  // Mehrspieler: zwischen zwei Meldungen weiterfliegen, sonst ruckelt das Bild beim Mitflieger
+  let gnet = null;
   GD.remote = function (dt, x, y, z, heading, suck) {
-    const p = GD.pos, k = Math.min(1, dt * 9);
+    const p = GD.pos, k = Math.min(1, dt * 11);
+    if (!gnet) gnet = { x: x, y: y, z: z, lx: x, lz: z, vx: 0, vz: 0, age: 0 };
+    if (x !== gnet.lx || z !== gnet.lz) {
+      const el = Math.max(0.04, gnet.age);
+      gnet.vx = (x - gnet.lx) / el; gnet.vz = (z - gnet.lz) / el;
+      gnet.x = x; gnet.z = z; gnet.lx = x; gnet.lz = z; gnet.age = 0;
+    } else if (gnet.age < 0.4) { gnet.age += dt; gnet.x += gnet.vx * dt; gnet.z += gnet.vz * dt; }
+    gnet.y = y; x = gnet.x; z = gnet.z;
     if (Math.hypot(x - p.x, z - p.z) > 25) { p.set(x, y, z); GD.heading = heading; }
     const ox = p.x, oz = p.z;
     p.x += (x - p.x) * k; p.y += (y - p.y) * k; p.z += (z - p.z) * k;

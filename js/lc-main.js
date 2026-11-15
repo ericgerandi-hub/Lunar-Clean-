@@ -4,7 +4,7 @@
    ========================================================= */
 (function (LC) {
   const U = LC.U, W = LC.World, D = LC.Dust, B = LC.Base, PL = LC.Player, V = LC.Vacuum, P = LC.Post, A = LC.Audio, UI = LC.UI, SK = LC.Sacks, BG = LC.Buggy, AV = LC.Avatar, GL = LC.Globe, CS = LC.Cutscene, MP = LC.MP, RB = LC.Robots, GD = LC.Glider, BD = LC.Build;
-  const VERSION = '0.15.0';                 // nach jeder Änderung hochzählen
+  const VERSION = '0.16.0';                 // nach jeder Änderung hochzählen
   const SAVE_KEY = 'lunarclean_save_v1', SET_KEY = 'lunarclean_settings_v1';
   const DONE_AT = 0.9995;                  // Sektor gilt erst als fertig, wenn die Anzeige 100 % zeigt
   const PRICE_N = 2, PRICE_G = 15;         // ¢ pro kg: normaler Staub / Glitzerstaub
@@ -36,7 +36,7 @@
       desc: 'Leertaste in der Luft gedrückt halten und abheben.' },
     fuel: { name: 'Jetpack-Treibstoff', max: 2, costs: [400, 1200], vals: [3.2, 5.5, 9], needs: 'jet',
       desc: 'Länger in der Luft bleiben.', fmt: v => UI.n1(v) + ' s Schub' },
-    buggy: { help: ["Der Buggy steht neben der Basis. Mit E steigst du ein und wieder aus – du sitzt in einer geschlossenen Druckkabine.", "Fahren: W und S für Gas und Bremse, A und D zum Lenken, mit der Maus umsehen. Er fährt bis 18 m/s; bei hohem Tempo lenkt er ruhiger.", "Mit V schaltest du auf Außenansicht um und siehst den Buggy von hinten.", "Saugen: Linke Maustaste halten. Der Saugkopf vorn putzt eine über 4 m breite Spur direkt in den Laderaum (1.500 kg).", "Die zwei Bildschirme links und rechts zeigen die Saugkante. Die orange Linie ist das Ende deiner Spur – so fährst du Bahn an Bahn.", "Schlauch: Arbeitest du zu Fuß mit dem Sauger näher als 16 m am Buggy, geht der Staub direkt in den Buggy statt in deinen kleinen Behälter. Unten links steht dann „Buggy-Laderaum“.", "Säcke lädt der Buggy im Vorbeifahren von allein ein.", "Entladen: auf die gelb markierte Fahrzeug-Entladung neben dem Staublager fahren und E drücken."],
+    buggy: { help: ["Der Buggy steht neben der Basis. Mit E steigst du ein und wieder aus – du sitzt in einer geschlossenen Druckkabine.", "Fahren: W und S für Gas und Bremse, A und D zum Lenken, mit der Maus umsehen. Er fährt bis 18 m/s; bei hohem Tempo lenkt er ruhiger.", "Mit V schaltest du auf Außenansicht um und siehst den Buggy von hinten.", "Im Mehrspieler steigt ein Mitspieler rechts ein und bedient den ausfahrbaren Saugarm an der Flanke – er reicht 11 m weit und saugt direkt in den Laderaum.", "Saugen: Linke Maustaste halten. Der Saugkopf vorn putzt eine über 4 m breite Spur direkt in den Laderaum (1.500 kg).", "Die zwei Bildschirme links und rechts zeigen die Saugkante. Die orange Linie ist das Ende deiner Spur – so fährst du Bahn an Bahn.", "Schlauch: Arbeitest du zu Fuß mit dem Sauger näher als 16 m am Buggy, geht der Staub direkt in den Buggy statt in deinen kleinen Behälter. Unten links steht dann „Buggy-Laderaum“.", "Säcke lädt der Buggy im Vorbeifahren von allein ein.", "Entladen: auf die gelb markierte Fahrzeug-Entladung neben dem Staublager fahren und E drücken."],
       name: 'Mondbuggy', max: 1, costs: [6000], needs: 'repair',
       desc: 'Fahren statt laufen: breiter Saugkopf vorn, 1.500 kg Laderaum, lädt Säcke ein. Mit Schlauch für deinen Handsauger. Entladen an der Fahrzeug-Station.' }
   };
@@ -197,6 +197,8 @@
     upName: id => UP[id] ? UP[id].name : id,
     shadow: () => { shadowFrames = 2; },
     // eigener Zustand für die Mitspieler: [x, y, z, Blick, Neigung, Merker, Werkzeug, Emote, Emote-Zeit]
+    ridingBuggy: () => riding === 'buggy',
+    armState: () => (riding === 'buggy' && V.target.hit ? [+V.target.x.toFixed(2), +V.target.y.toFixed(2), +V.target.z.toFixed(2), +V.intensity.toFixed(2)] : null),
     pstate: () => [+PL.pos.x.toFixed(2), +PL.pos.y.toFixed(2), +PL.pos.z.toFixed(2), +PL.yaw.toFixed(3), +PL.pitch.toFixed(2),
       (state === 'play' && !inVeh() && V.intensity > 0.2 ? 1 : 0) | (PL.jetting ? 2 : 0) | (PL.crouch ? 4 : 0) | (BG.driving ? 8 : 0) | (riding === 'buggy' ? 16 : 0) | (GD.driving ? 32 : 0) | (riding === 'glider' ? 64 : 0),
       MP.TOOL_IDS.indexOf(G.tool), emote ? AV.EMOTES.findIndex(e => e.id === emote.id) : -1, emote ? +emote.t.toFixed(2) : 0],
@@ -851,7 +853,7 @@
   let riding = false;           // false | 'buggy' | 'glider'
   function startRide(veh) {
     riding = veh || 'buggy'; fire = false; PL.sprint = PL.crouch = false; V.setTool('vac'); A.play('click');
-    UI.toast(riding === 'glider' ? 'Du fliegst mit. Linke Maustaste: der große Saugrüssel – ziel mit der Maus auf den Boden. Je tiefer ihr fliegt, desto stärker. E: aussteigen (nur gelandet).' : 'Du fährst mit. Linke Maustaste: Bordsauger – er saugt weit und direkt in den Laderaum. E: aussteigen.', '', 8);
+    UI.toast(riding === 'glider' ? 'Du fliegst mit. Linke Maustaste: der große Saugrüssel – ziel mit der Maus auf den Boden. Je tiefer ihr fliegt, desto stärker. E: aussteigen (nur gelandet).' : 'Du fährst mit und bedienst den Saugarm. Ziel mit der Maus auf den Boden – der Arm fährt dorthin aus. Linke Maustaste: saugen, direkt in den Laderaum. E: aussteigen.', '', 9);
   }
   function stopRide(quiet) {
     if (!riding) return;
@@ -1096,7 +1098,7 @@
   function bDeposit(b, n, g) { if (MP.guest) MP.build({ a: 'dep', id: b.id, n: +n.toFixed(2), g: +g.toFixed(2) }); else BD.deposit(b, n, g); }
   function bTake(b, kg) { const r = BD.takeBales(b, kg); if (MP.guest) MP.build({ a: 'take', id: b.id, kg: +kg.toFixed(2) }); return r; }
   // Aussenansicht (Taste V): Kamera hinter Fahrzeug oder Figur
-  let outView = false, walkPh = 0;
+  let outView = false, walkPh = 0, camRefresh = null;
   function toggleView() {
     outView = !outView;
     if (!outView) { avatar.root.visible = false; camera.up.set(0, 1, 0); }
@@ -1104,6 +1106,8 @@
     UI.toast(outView ? 'Außenansicht – <kbd>V</kbd> zurück in die Innenansicht' : 'Innenansicht', '', 2.2);
   }
   LC.debug_view = () => outView;
+  LC.debug_riding = () => riding;
+  LC.debug_ride = v => { if (v) startRide(v); else stopRide(true); };   // nur zum Testen
   function tubeArrive(n, g) { if (MP.guest) { tubeT = 1.2; return; } const v = Math.round(n * PRICE_N + g * PRICE_G); if (v > 0) { G.money += v; G.stats.earned += v; tubePaid += v; tubeT = 1.2; } }
   let tubePaid = 0, tubeT = 0;
   function updateBuild(dt) {
@@ -1201,7 +1205,7 @@
   }
 
   function update(dt) {
-    time += dt;
+    time += dt; camRefresh = null;
 
     if (state === 'play') {
       G.stats.time += dt;
@@ -1214,6 +1218,7 @@
         ginp.fire = fire && !selling; ginp.mdx = PL.mdx; ginp.mdy = PL.mdy; ginp.sens = PL.sens; PL.mdx = PL.mdy = 0; PL.lookDX = PL.lookDY = 0;
         GD.drive(dt, ginp, gcb);
         GD.update(dt, time); GD.applyCamera(camera, outView); camera.updateMatrixWorld(); if (avatar.root.visible) avatar.root.visible = false;
+        camRefresh = () => GD.applyCamera(camera, outView);
         PL.pos.copy(GD.pos); PL.vel.set(0, 0, 0); PL.onGround = true; PL.jetting = false; PL.atLimit = GD.atLimit; PL.yaw = GD.heading;
         A.setJet(0); A.setBuggy(true, 2 + GD.speed * 0.45);
       } else if (driving) {
@@ -1223,6 +1228,7 @@
         binp.fire = fire && !selling; binp.mdx = PL.mdx; binp.mdy = PL.mdy; binp.sens = PL.sens; PL.mdx = PL.mdy = 0; PL.lookDX = PL.lookDY = 0;
         BG.drive(dt, binp, bcb);
         BG.applyCamera(camera, outView); camera.updateMatrixWorld(); if (avatar.root.visible) avatar.root.visible = false;
+        camRefresh = () => BG.applyCamera(camera, outView);
         PL.pos.copy(BG.pos); PL.vel.set(0, 0, 0); PL.onGround = true; PL.jetting = false; PL.atLimit = BG.atLimit; PL.yaw = BG.heading;
         A.setJet(0); A.setBuggy(true, Math.abs(BG.speed));
         LC.Map.edges(dt, BG.pos.x, BG.pos.z, BG.heading, 2.35, BG.headR, BG.suck > 0.2);
@@ -1266,6 +1272,11 @@
           const a = PL.yaw + 0.45 + emote.t * 0.16, cx = PL.pos.x - Math.sin(a) * 3.6, cz = PL.pos.z - Math.cos(a) * 3.6;
           camera.position.set(cx, Math.max(B.groundAt(cx, cz) + 0.5, PL.pos.y + 1.55), cz);
           camera.rotation.set(0, 0, 0); camera.lookAt(PL.pos.x, PL.pos.y + 1.15, PL.pos.z);
+        } else if (riding === 'buggy' && BG.here()) {
+          // Beifahrer: Kamera sitzt direkt im Buggy – sonst zittert die Kabine um einen herum
+          if (outView) LC.chase(camera, BG.pos, PL.yaw, PL.pitch, 7.6, 1.6);
+          else { BG.seatEye(camera.position); camera.rotation.order = 'YXZ'; camera.rotation.set(PL.pitch, PL.yaw, 0); }
+          camRefresh = outView ? null : () => { BG.seatEye(camera.position); camera.rotation.set(PL.pitch, PL.yaw, 0); };
         } else if (outView && !riding) {
           // Aussenansicht zu Fuss: eigene Figur zeigen
           const sp = Math.hypot(PL.vel.x, PL.vel.z);
@@ -1300,12 +1311,15 @@
         vcfg.reach = 6.2 + G.up.power * 0.6 + (xl ? 1.2 : 0);
       }
       if (riding === 'glider') { vcfg.kind = 'vac'; vcfg.radius = 3.0; vcfg.rate = 9 * GD.pull(); vcfg.reach = 24; }             // großer Saugrüssel
-      else if (riding) { vcfg.kind = 'vac'; vcfg.radius = 1.9 + G.up.bhead * 0.4; vcfg.rate = 7; vcfg.reach = 15; }      // Bordsauger
+      else if (riding) { vcfg.kind = 'vac'; vcfg.radius = 1.9 + G.up.bhead * 0.4; vcfg.rate = 7; vcfg.reach = BG.ARM_REACH; vcfg.offhand = true; }   // Saugarm statt Handgerät
       vcfg.repaired = G.up.repair > 0 || !!riding; vcfg.hidden = driving || flying || !!emote || !!buildSel;
       vcfg.room = riding === 'glider' ? (GD.pull() > 0.02 ? GD.room() : 0) : hoseOn ? BG.room() : cap() - tankTotal(); vcfg.fill = tankTotal() / cap();
       vcfg.glitRatio = tankTotal() > 0 ? G.tank.g / tankTotal() : 0; vcfg.sunlit = sunlit;
+      vcfg.nozzle = riding === 'buggy' && BG.armNozzle ? BG.armNozzle : null;
       V.update(dt, time, camera, fire && !selling && !emote && !buildSel, vcfg, riding === 'glider' ? gcb.onSuck : hoseOn ? bcb.onSuck : onSuck);
       if (driving) A.setVac(BG.suck * 0.9, 0.6, false);
+      // Saugarm des Beifahrers fährt zu dem Punkt, den er anvisiert
+      if (BG.here() && (riding === 'buggy' || !MP.active)) BG.setArm(dt, riding === 'buggy' && !emote && !vcfg.hidden && V.target.hit, V.target.hit ? V.target : null, V.intensity);
       SK.update(dt); updateRobots(dt); updateBuild(dt);
       if (hoseOn) { hoseP.set(0.36, -0.72, 0.1).applyAxisAngle(tmpV.set(0, 1, 0), PL.yaw).add(camera.position); }
       BG.update(dt, time, 1 - sunlit, hoseOn ? hoseP : null); if (!flying) GD.update(dt, time);
@@ -1343,7 +1357,7 @@
       else if (nearPoint && nearPoint.id !== 'tunnel') UI.prompt(tankTotal() + G.carry.length >= 0.05 ? '<kbd>E</kbd>Staub ' + (nearPoint.id === 'post' ? 'am Außenposten abgeben' : 'ins Staublager geben') + '<em>+ ' + UI.n0(Math.round(tankWorth())) + ' ¢</em>' : (nearPoint.id === 'post' ? 'Außenposten' : 'Staublager') + ' – du hast noch keinen Staub dabei');
       else if (riding) UI.prompt(riding === 'glider' && !GD.canExit() ? null : '<kbd>E</kbd>Aussteigen');
       else if (nearGlider) UI.prompt(MP.active && MP.gdrv && MP.gdrv !== MP.id ? '<kbd>E</kbd>Mitfliegen und den Saugrüssel bedienen' : '<kbd>E</kbd>In den Gleiter steigen');
-      else if (nearBuggy) UI.prompt(MP.active && MP.drv && MP.drv !== MP.id ? '<kbd>E</kbd>Mitfahren und den Bordsauger bedienen' : '<kbd>E</kbd>In den Buggy steigen');
+      else if (nearBuggy) UI.prompt(MP.active && MP.drv && MP.drv !== MP.id ? '<kbd>E</kbd>Mitfahren und den Saugarm bedienen' : '<kbd>E</kbd>In den Buggy steigen');
       else if (nearSack) UI.prompt('<kbd>E</kbd>Sack aufheben<em>' + UI.n0(nearSack.n + nearSack.g) + ' kg</em>');
       else if (nearRobot) UI.prompt('<kbd>E</kbd>Putzroboter einpacken<em>' + UI.n0(nearRobot.n + nearRobot.g) + ' / ' + RB.CAP + ' kg</em>');
       else if (!inVeh() && !MP.guest && RB.packed().length) UI.prompt('<kbd>R</kbd>Putzroboter absetzen' + (RB.packed().length > 1 ? '<em>' + RB.packed().length + ' im Gepäck</em>' : ''));
@@ -1414,6 +1428,8 @@
       if (MP.active) { SK.update(dt); updateRobots(dt); updateBuild(dt); BG.update(dt, time, 1 - sunlit, null); GD.update(dt, time); if (travelFade > 0 && state !== 'cut') { travelFade -= dt; $('black').style.opacity = U.clamp(travelFade / 0.8, 0, 1); } }
     }
     MP.update(dt, time);
+    // Fahrzeuge haben sich seit dem Setzen der Kamera noch bewegt: Kamera nachziehen
+    if (camRefresh) { camRefresh(); camera.updateMatrixWorld(); }
     updateSky(dt, state === 'play' || (MP.active && state !== 'menu' && state !== 'cut'));
 
     // Geld-Anzeige zählt hoch
