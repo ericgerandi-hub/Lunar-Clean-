@@ -9,13 +9,66 @@
   // Jeder Sektor ist ein eigener Krater. Größen in Metern.
   W.SECTORS = {
     1: { name: 'Sektor 1', CR: 72, RIM: 96, RIM_H: 15, LIMIT: 78, SIZE: 160, CLEAN: 74, seed: 20261111, nCr: 36, off: 0, tint: [1, 1, 1] },
-    2: { name: 'Sektor 2', CR: 112, RIM: 140, RIM_H: 19, LIMIT: 118, SIZE: 256, CLEAN: 114, seed: 424242, nCr: 66, off: 913, tint: [1.55, 0.78, 0.55], peak: true }
+    2: { name: 'Sektor 2', CR: 112, RIM: 140, RIM_H: 19, LIMIT: 118, SIZE: 256, CLEAN: 114, seed: 424242, nCr: 66, off: 913, tint: [1.12, 0.97, 0.9], peak: true }
   };
   // Offene Welt: beide Krater liegen in EINEM Gelände. Mittelpunkte in Welt-Koordinaten,
   // dazwischen führt ein Pass durch die Kraterränder (kein Tunnel, kein Umschalten).
   W.C = { 1: { x: 0, z: 0 }, 2: { x: 60, z: -260 } };
   W.PASS = { a: { x: 30.6, z: -51.6 }, b: { x: 60, z: -160 }, w: 7.5 };
   W.open = false;                   // Pass frei (Upgrade „tunnel“)?
+
+  // ---------- der ganze Mond ----------
+  // Die Welt wiederholt sich nach W.P Metern: faehrt man weit genug in eine Richtung,
+  // kommt man wieder an der Basis an. Alles Rauschen ist auf diese Laenge gekachelt.
+  W.P = 24576;                      // Umfang des Mondes in Metern
+  const HP = W.P / 2;
+  const wrap = d => { d = d - Math.round(d / W.P) * W.P; return d; };
+  W.wrap = wrap;
+  W.dx = (a, b) => wrap(a - b);
+  W.dist = (ax, az, bx, bz) => Math.hypot(wrap(ax - bx), wrap(az - bz));
+  const LF = n => n / W.P;          // Frequenz für n Rauschzellen rund um den Mond
+
+  // Krater-Felder: je Groesse ein Raster, pro Zelle hoechstens ein Krater
+  const CF = [
+    { cell: 1536, n: 16,  p: 0.55, rMin: 110, rMax: 360, dep: 0.085, seed: 701 },
+    { cell: 192,  n: 128, p: 0.62, rMin: 11,  rMax: 52,  dep: 0.15,  seed: 913 },
+    { cell: 48,   n: 512, p: 0.45, rMin: 2.2, rMax: 9,   dep: 0.17,  seed: 1277 }
+  ];
+  function craterField(x, z) {
+    let h = 0;
+    for (let f = 0; f < CF.length; f++) {
+      const c = CF[f], cs = c.cell;
+      const ci = Math.floor(x / cs), cj = Math.floor(z / cs);
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const gi = ((ci + di) % c.n + c.n) % c.n, gj = ((cj + dj) % c.n + c.n) % c.n;
+        const r0 = U.hash2(gi, gj, c.seed);
+        if (r0 > c.p) continue;
+        const r1 = U.hash2(gi, gj, c.seed + 7), r2 = U.hash2(gi, gj, c.seed + 13), r3 = U.hash2(gi, gj, c.seed + 19);
+        const cx = (ci + di + 0.15 + r1 * 0.7) * cs, cz = (cj + dj + 0.15 + r2 * 0.7) * cs;
+        const R = c.rMin + Math.pow(r3, 2.1) * (c.rMax - c.rMin), dep = R * c.dep;
+        const ddx = x - cx, ddz = z - cz, lim = R * 1.85;
+        if (ddx > lim || ddx < -lim || ddz > lim || ddz < -lim) continue;
+        const d = Math.sqrt(ddx * ddx + ddz * ddz) / R;
+        if (d < 1) { const q = 1 - d * d; h -= dep * q * q; }
+        if (d < 1.85) { const e = (d - 1.04) / 0.27; h += dep * 0.26 * Math.exp(-e * e); }
+      }
+    }
+    return h;
+  }
+  // Hoehe irgendwo auf dem Mond (ohne die beiden Hand-Krater)
+  function openH(x, z) {
+    const n1 = U.fbm(x * LF(24), z * LF(24), 4, 101, 24);              // Zelle 1024 m
+    const ridge = 1 - Math.abs(n1 * 2 - 1);
+    let h = ridge * ridge * 150 - 55;                                  // weite Gebirgszuege
+    h += (U.fbm(x * LF(96), z * LF(96), 4, 157, 96) - 0.5) * 46;       // Huegelland, Zelle 256 m
+    h += (U.fbm(x * LF(512), z * LF(512), 4, 211, 512) - 0.5) * 11;    // Wellen, Zelle 48 m
+    h += (U.fbm(x * LF(3072), z * LF(3072), 3, 307, 3072) - 0.5) * 3.4;
+    h += (U.fbm(x * LF(12288), z * LF(12288), 2, 409, 12288) - 0.5) * 0.8;
+    return h + craterField(x, z);
+  }
+  W.openH = openH;
+  // damit die beiden Hand-Krater auf der Hoehe des offenen Gelaendes liegen
+  let homeOff = null;
   const CL = Math.hypot(W.C[2].x, W.C[2].z), CNX = W.C[2].x / CL, CNZ = W.C[2].z / CL, CUT = 111.5;
   W.cut = { nx: CNX, nz: CNZ, d: CUT };
   // > 0: gehört zu Sektor 2, < 0: zu Sektor 1 (Abstand zur Trennlinie in Metern)
@@ -29,28 +82,24 @@
   }
   W.passInfo = passInfo;
   // Darf man hier sein? m = Abstand, der zum Rand bleiben soll
+  // Erkundungs-Lizenz: wie weit man von der Basis weg darf (Stufe 0 = Startkreis)
+  W.LIC = [110, 330, 900, 2400, 6000, 1e9];
+  W.lic = 0;
+  W.limitR = W.LIC[0];
+  W.setLic = function (i) { W.lic = U.clamp(i | 0, 0, W.LIC.length - 1); W.limitR = W.LIC[W.lic]; W.open = W.lic >= 1; };
   W.inside = function (x, z, m) {
     m = m || 0;
-    if (x * x + z * z < (W.SECTORS[1].LIMIT - m) * (W.SECTORS[1].LIMIT - m)) return true;
-    if (!W.open) return false;
-    const dx = x - W.C[2].x, dz = z - W.C[2].z, l2 = W.SECTORS[2].LIMIT - m;
-    if (dx * dx + dz * dz < l2 * l2) return true;
-    return passInfo(x, z).d < W.PASS.w - m;
+    const r = W.limitR - m;
+    return wrap(x) * wrap(x) + wrap(z) * wrap(z) < r * r;
   };
   // Punkt zurück ins erlaubte Gebiet schieben; true, wenn er draußen war
   W.clamp = function (p, m) {
     m = m || 0;
     if (W.inside(p.x, p.z, m)) return false;
-    let bx, bz, bd = 1e9;
-    const disc = (cx, cz, R) => { const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz) || 1, e = d - R; if (e < bd) { bd = e; bx = cx + dx / d * R; bz = cz + dz / d * R; } };
-    disc(0, 0, W.SECTORS[1].LIMIT - m - 0.01);
-    if (W.open) {
-      disc(W.C[2].x, W.C[2].z, W.SECTORS[2].LIMIT - m - 0.01);
-      const q = passInfo(p.x, p.z), R = W.PASS.w - m - 0.01, e = q.d - R;
-      if (e < bd) { bd = e; const d = q.d || 1; bx = q.x + (p.x - q.x) / d * R; bz = q.z + (p.z - q.z) / d * R; }
-    }
-    p.x = bx; p.z = bz; return true;
+    const x = wrap(p.x), z = wrap(p.z), R = W.limitR - m - 0.01, d = Math.hypot(x, z) || 1;
+    p.x = x / d * R; p.z = z / d * R; return true;
   };
+
   W.sec = 1; W.cfg = W.SECTORS[1];
   W.CR = 72;        // Radius des Kraterbodens
   W.RIM = 96;       // Kamm des Kraterrands
@@ -135,13 +184,6 @@
         h += top * (1 - s2) + 5 * s2;
         // raue Hänge außen
         h += (U.fbm(nx * 0.05, nz * 0.05, 4, 33) - 0.5) * 7 * U.smoothstep(RIM, RIM + 60, r);
-        if (r > RIM + 144) {
-          // ferne Berge am Horizont
-          const m = U.smoothstep(RIM + 144, RIM + 604, r);
-          const n = U.fbm(nx * 0.0035 + 40, nz * 0.0035 - 17, 5, 51);
-          const ridge = 1 - Math.abs(n * 2 - 1);
-          h += m * (ridge * ridge * 210 + n * 60 - 40);
-        }
       }
     }
 
@@ -179,11 +221,33 @@
     return h;
   }
   let passH = null;
+  // Die zwei von Hand gebauten Krater liegen im offenen Gelände und werden an den Rändern eingeblendet.
+  const HOME = [{ c: { x: 0, z: 0 }, S: null, in: 106, out: 192 }, { c: W.C[2], S: null, in: 150, out: 248 }];
+  function homeBlend(x, z) {
+    if (!homeOff) {
+      homeOff = [];
+      HOME[0].S = W.S[1]; HOME[1].S = W.S[2];
+      for (let i = 0; i < 2; i++) {
+        const H = HOME[i];
+        homeOff.push(openH(H.c.x, H.c.z) - secH(H.S, 0, 0));
+      }
+    }
+    // Gewichte zuerst bestimmen, damit sich die zwei Krater nicht gegenseitig überschreiben
+    let w0 = 0, w1 = 0, h0 = 0, h1 = 0;
+    const d0 = Math.hypot(x - HOME[0].c.x, z - HOME[0].c.z);
+    if (d0 < HOME[0].out) { w0 = 1 - U.smoothstep(HOME[0].in, HOME[0].out, d0); h0 = secH(HOME[0].S, x - HOME[0].c.x, z - HOME[0].c.z) + homeOff[0]; }
+    const d1 = Math.hypot(x - HOME[1].c.x, z - HOME[1].c.z);
+    if (d1 < HOME[1].out) { w1 = 1 - U.smoothstep(HOME[1].in, HOME[1].out, d1); h1 = secH(HOME[1].S, x - HOME[1].c.x, z - HOME[1].c.z) + homeOff[1]; }
+    const ws = w0 + w1;
+    if (ws <= 0) { W._inHome = false; return openH(x, z); }
+    if (ws > 1) { w0 /= ws; w1 /= ws; }
+    W._inHome = true;
+    const rest = Math.max(0, 1 - w0 - w1);
+    return (rest > 0 ? openH(x, z) * rest : 0) + h0 * w0 + h1 * w1;
+  }
   W.heightAt = function (x, z) {
-    const sd = x * CNX + z * CNZ - CUT; let h;
-    if (sd < -25) h = secH(W.S[1], x, z);
-    else if (sd > 25) h = secH(W.S[2], x - W.C[2].x, z - W.C[2].z);
-    else h = U.lerp(secH(W.S[1], x, z), secH(W.S[2], x - W.C[2].x, z - W.C[2].z), U.smoothstep(-25, 25, sd));
+    x = wrap(x); z = wrap(z);
+    let h = homeBlend(x, z);
     // der Pass: eine Schlucht mit ebenem Boden von Krater zu Krater
     const q = passInfo(x, z);
     if (q.d < 19) {

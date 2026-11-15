@@ -56,6 +56,11 @@ Spielplan (alle Entscheidungen des Nutzers): https://claude.ai/artifact/FeVhH9CZ
 - Jedes freigeschaltete Teil bekommt eine kleine Anleitung: `help: [...]` am Eintrag in `UP` (Fenster nach dem Kauf, später über „Wie funktioniert das?“).
 - Sektor gilt erst ab `DONE_AT` (Anzeige 100 %) als fertig; bis dahin leuchten Reste orange (`uHint`). Unter Bauten liegt kein Staub (`D.clearArea`), der Boden ist dort eben (`W.addFlat`).
 - Rest-Finder: ab 98 % (`REST_AT`) zeigen Pfeile, Lichtsäulen und Ringe auf der Karte die letzten Staubflecken (`D.rests`, `updateRests` in lc-main.js, `LC.Map.rests`).
+- GANZER MOND (seit 0.18.0, Schritt 1 von mehreren): `W.P` = 24576 m Umfang, die Welt wiederholt sich (`W.wrap`, `W.dx`, `W.dist`).
+  `W.openH(x,z)` erzeugt das Gelände überall: gekacheltes fbm (Frequenz `LF(n) = n/W.P`, Periode `n` – nur so bleibt die Naht unsichtbar) plus `craterField` (drei Raster `CF`).
+  Die zwei von Hand gebauten Krater liegen als `HOME` darin und werden über `in`/`out` eingeblendet (Gewichte zuerst bestimmen, sonst überschreiben sie sich).
+  Statt Sektor-Grenzen jetzt Erkundungs-Lizenzen: `W.LIC` (Radien um die Basis), `W.lic`, `W.limitR`, `W.setLic(i)`; `W.inside`/`W.clamp` sind ein Kreis um (0,0).
+  NOCH OFFEN: Gelände-Kacheln, die dem Spieler folgen (derzeit decken nur die zwei alten Gitter das Gebiet ab), Staubkacheln, Lizenzen in der Werkstatt, Standort auf der Kugel, Spielstände/Mehrspieler.
 - OFFENE WELT (seit 0.9.0): beide Krater liegen in EINEM Gelände, alles in Welt-Koordinaten. Mittelpunkte `W.C[1] = (0,0)`, `W.C[2] = (60,-260)`;
   dazwischen der Pass `W.PASS` (Schlucht, `a` → `b`, halbe Breite `w`). `W.heightAt` mischt die zwei Krater (`secH`) und schneidet den Pass ein.
   `W.secAt(x,z)` / `W.side(x,z)`: Trennlinie zwischen den Kratern. `W.inside` / `W.clamp(p, rand)`: erlaubtes Gebiet (Krater 1, und wenn `W.open`: Pass + Krater 2).
