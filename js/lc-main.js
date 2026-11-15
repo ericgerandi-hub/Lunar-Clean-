@@ -4,7 +4,7 @@
    ========================================================= */
 (function (LC) {
   const U = LC.U, W = LC.World, D = LC.Dust, B = LC.Base, PL = LC.Player, V = LC.Vacuum, P = LC.Post, A = LC.Audio, UI = LC.UI, SK = LC.Sacks, BG = LC.Buggy, AV = LC.Avatar, GL = LC.Globe, CS = LC.Cutscene, MP = LC.MP, RB = LC.Robots, GD = LC.Glider, BD = LC.Build;
-  const VERSION = '0.16.0';                 // nach jeder Änderung hochzählen
+  const VERSION = '0.17.0';                 // nach jeder Änderung hochzählen
   const SAVE_KEY = 'lunarclean_save_v1', SET_KEY = 'lunarclean_settings_v1';
   const DONE_AT = 0.9995;                  // Sektor gilt erst als fertig, wenn die Anzeige 100 % zeigt
   const PRICE_N = 2, PRICE_G = 15;         // ¢ pro kg: normaler Staub / Glitzerstaub
@@ -211,7 +211,7 @@
       const dd = String(dust).split('|');
       if (kind === 'sync') { D.deserialize(1, dd[0]); D.deserialize(2, dd[1] || ''); return; }
       if (BG.driving) { BG.driving = false; BG.speed = 0; BG.suck = 0; A.setBuggy(false, 0); }
-      selling = null; BG.unloading = false; riding = false;
+      selling = null; BG.unloading = false; riding = false; chargeCD = 0; GD.clearCharges();
       MP.wasGuest = true; RB.clear(); BD.clear(); freshState(); G.stats.intro = G.stats.mapSeen = G.stats.emoted = true; BG.setOwned(false); BG.load.n = BG.load.g = 0;
       if (!D.deserialize(1, dd[0])) D.reset(1);
       if (!D.deserialize(2, dd[1] || '')) D.reset(2);
@@ -509,6 +509,7 @@
           case 'KeyG': sackKey(); break;
           case 'KeyR': placeRobot(); break;
           case 'KeyV': toggleView(); break;
+          case 'KeyQ': dropCharge(); break;
           case 'KeyB': if (G.up.hammer && !inVeh() && !riding) { if (buildSel || buildMenu) { setBuild(null); setBuildMenu(false); } else setBuildMenu(true); } break;
           case 'KeyF': lampOn = !lampOn; A.play('click'); break;
           case 'KeyM': openMap(); break;
@@ -853,7 +854,7 @@
   let riding = false;           // false | 'buggy' | 'glider'
   function startRide(veh) {
     riding = veh || 'buggy'; fire = false; PL.sprint = PL.crouch = false; V.setTool('vac'); A.play('click');
-    UI.toast(riding === 'glider' ? 'Du fliegst mit. Linke Maustaste: der große Saugrüssel – ziel mit der Maus auf den Boden. Je tiefer ihr fliegt, desto stärker. E: aussteigen (nur gelandet).' : 'Du fährst mit und bedienst den Saugarm. Ziel mit der Maus auf den Boden – der Arm fährt dorthin aus. Linke Maustaste: saugen, direkt in den Laderaum. E: aussteigen.', '', 9);
+    UI.toast(riding === 'glider' ? 'Du fliegst mit. Linke Maustaste: der Saugschlauch – ziel mit der Maus auf den Boden, je tiefer ihr fliegt, desto stärker. Q: Sprengladung abwerfen (reisst den Staub weg und bringt sofort Geld). V: Außenansicht. E: aussteigen (nur gelandet).' : 'Du fährst mit und bedienst den Saugarm. Ziel mit der Maus auf den Boden – der Arm fährt dorthin aus. Linke Maustaste: saugen, direkt in den Laderaum. E: aussteigen.', '', 9);
   }
   function stopRide(quiet) {
     if (!riding) return;
@@ -1097,6 +1098,28 @@
   // Presse/Roehre: der Gastgeber besitzt den Inhalt, Gaeste schicken nur Anfragen
   function bDeposit(b, n, g) { if (MP.guest) MP.build({ a: 'dep', id: b.id, n: +n.toFixed(2), g: +g.toFixed(2) }); else BD.deposit(b, n, g); }
   function bTake(b, kg) { const r = BD.takeBales(b, kg); if (MP.guest) MP.build({ a: 'take', id: b.id, kg: +kg.toFixed(2) }); return r; }
+  // Sprengladung des Mitfliegers: wegwerfen, Knall reisst den Staub frei (ein Teil geht verloren)
+  const BLAST_KEEP = 0.7;
+  let chargeCD = 0;
+  function dropCharge() {
+    if (riding !== 'glider' || state !== 'play' || emote) return;
+    if (chargeCD > 0) { A.play('deny'); UI.toast('Die Sprengladungen werden noch nachgeladen.', '', 1.6); return; }
+    if (GD.alt < 2) { A.play('deny'); UI.toast('Zu tief – steigt höher, bevor ihr sprengt.', '', 2.4); return; }
+    GD.seatEye(1, tmpV); tmpV.y -= 1.2;
+    const sh = Math.sin(GD.heading), ch = Math.cos(GD.heading);
+    GD.dropCharge(tmpV.x, tmpV.y, tmpV.z, GD.vel.x - sh * 2.5, GD.vel.z - ch * 2.5);
+    chargeCD = GD.CHARGE_CD; A.play('click');
+  }
+  function blast(x, z, r) {
+    const res = D.suck(x, z, r, 1e7, 1, 1e7), kg = res.n + res.g;
+    A.play('thump'); shadowFrames = 2;
+    if (kg <= 0.01) return;
+    const v = Math.round((res.n * PRICE_N + res.g * PRICE_G) * BLAST_KEEP);
+    G.money += v; G.stats.earned += v; G.stats.kg += kg; G.stats.sold += kg;
+    if (res.g > 0.02) A.play('glit');
+    UI.toast('Sprengung: ' + UI.n0(kg) + ' kg weggerissen, ' + v + ' ¢', '', 2.2);
+  }
+
   // Aussenansicht (Taste V): Kamera hinter Fahrzeug oder Figur
   let outView = false, walkPh = 0, camRefresh = null;
   function toggleView() {
@@ -1272,6 +1295,11 @@
           const a = PL.yaw + 0.45 + emote.t * 0.16, cx = PL.pos.x - Math.sin(a) * 3.6, cz = PL.pos.z - Math.cos(a) * 3.6;
           camera.position.set(cx, Math.max(B.groundAt(cx, cz) + 0.5, PL.pos.y + 1.55), cz);
           camera.rotation.set(0, 0, 0); camera.lookAt(PL.pos.x, PL.pos.y + 1.15, PL.pos.z);
+        } else if (riding === 'glider' && GD.owned) {
+          if (outView) LC.chase(camera, GD.pos, PL.yaw, PL.pitch, 8.5, 1.6);
+          else { GD.seatEye(1, camera.position); camera.rotation.order = 'YXZ'; camera.rotation.set(PL.pitch, PL.yaw, 0); }
+          camRefresh = outView ? () => LC.chase(camera, GD.pos, PL.yaw, PL.pitch, 8.5, 1.6)
+                               : () => { GD.seatEye(1, camera.position); camera.rotation.set(PL.pitch, PL.yaw, 0); };
         } else if (riding === 'buggy' && BG.here()) {
           // Beifahrer: Kamera sitzt direkt im Buggy – sonst zittert die Kabine um einen herum
           if (outView) LC.chase(camera, BG.pos, PL.yaw, PL.pitch, 7.6, 1.6);
@@ -1310,15 +1338,19 @@
         vcfg.kind = 'vac'; vcfg.radius = val('width') * (xl ? 1.6 : 1); vcfg.rate = (G.up.repair ? 4.2 : 2.6) * val('power') * (xl ? 1.7 : 1);
         vcfg.reach = 6.2 + G.up.power * 0.6 + (xl ? 1.2 : 0);
       }
-      if (riding === 'glider') { vcfg.kind = 'vac'; vcfg.radius = 3.0; vcfg.rate = 9 * GD.pull(); vcfg.reach = 24; }             // großer Saugrüssel
+      if (riding === 'glider') { vcfg.kind = 'vac'; vcfg.radius = 3.0; vcfg.rate = 9 * GD.pull(); vcfg.reach = 24; vcfg.offhand = true; }   // Saugschlauch
       else if (riding) { vcfg.kind = 'vac'; vcfg.radius = 1.9 + G.up.bhead * 0.4; vcfg.rate = 7; vcfg.reach = BG.ARM_REACH; vcfg.offhand = true; }   // Saugarm statt Handgerät
       vcfg.repaired = G.up.repair > 0 || !!riding; vcfg.hidden = driving || flying || !!emote || !!buildSel;
       vcfg.room = riding === 'glider' ? (GD.pull() > 0.02 ? GD.room() : 0) : hoseOn ? BG.room() : cap() - tankTotal(); vcfg.fill = tankTotal() / cap();
       vcfg.glitRatio = tankTotal() > 0 ? G.tank.g / tankTotal() : 0; vcfg.sunlit = sunlit;
-      vcfg.nozzle = riding === 'buggy' && BG.armNozzle ? BG.armNozzle : null;
+      vcfg.nozzle = riding === 'buggy' && BG.armNozzle ? BG.armNozzle : riding === 'glider' && GD.hoseNozzle ? GD.hoseNozzle : null;
       V.update(dt, time, camera, fire && !selling && !emote && !buildSel, vcfg, riding === 'glider' ? gcb.onSuck : hoseOn ? bcb.onSuck : onSuck);
       if (driving) A.setVac(BG.suck * 0.9, 0.6, false);
       // Saugarm des Beifahrers fährt zu dem Punkt, den er anvisiert
+      if (riding === 'glider') GD.setHose(dt, !emote && !vcfg.hidden && V.target.hit, V.target.hit ? V.target : null, V.intensity);
+      else if (GD.owned) GD.setHose(dt, false, null, 0);
+      GD.updateCharges(dt, blast);
+      if (chargeCD > 0) chargeCD -= dt;
       if (BG.here() && (riding === 'buggy' || !MP.active)) BG.setArm(dt, riding === 'buggy' && !emote && !vcfg.hidden && V.target.hit, V.target.hit ? V.target : null, V.intensity);
       SK.update(dt); updateRobots(dt); updateBuild(dt);
       if (hoseOn) { hoseP.set(0.36, -0.72, 0.1).applyAxisAngle(tmpV.set(0, 1, 0), PL.yaw).add(camera.position); }

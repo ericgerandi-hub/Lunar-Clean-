@@ -12,7 +12,23 @@
   GL.markerDir = dirOf(LAT, LON);
   GL.dirs = { 1: GL.markerDir, 2: dirOf(LAT + 0.075, LON + 0.115) };   // Sektor 2 liegt gleich nebenan (hinter dem Tunnel im Nordosten)
   GL.cur = 1;
-  let marker2, spot2;
+  let marker2, spot2, sun, amb;
+  // Tageszeit vom Spielfeld auf die Kugel übertragen: der Marker liegt nachts im Schatten
+  const gE = new THREE.Vector3(), gN = new THREE.Vector3(), gUp = new THREE.Vector3(), gS = new THREE.Vector3();
+  GL.setSun = function () {
+    if (!sun) return;
+    const W = LC.World, S = W && W.SUN_DIR;
+    if (!S) return;
+    gUp.copy(GL.dirs[GL.cur] || GL.markerDir).normalize();
+    gE.set(0, 1, 0).cross(gUp);                      // Ost
+    if (gE.lengthSq() < 1e-6) gE.set(1, 0, 0);
+    gE.normalize(); gN.copy(gUp).cross(gE).normalize();
+    gS.set(0, 0, 0).addScaledVector(gE, S.x).addScaledVector(gUp, S.y).addScaledVector(gN, -S.z).normalize();
+    sun.position.copy(gS).multiplyScalar(5);
+    const k = W.sunK == null ? 1 : W.sunK;
+    sun.intensity = 0.25 + 2.9 * k;
+    amb.intensity = 0.1 + 0.16 * k;
+  };
 
   function moonTexture() {
     const Wd = 1024, Hd = 512, c = document.createElement('canvas'); c.width = Wd; c.height = Hd;
@@ -51,8 +67,8 @@
     moon.material.envMapIntensity = 0;
     scene.add(moon);
     // SphereGeometry: u=0 liegt bei -x; Markierung über lat/lon direkt als Richtung
-    const sun = new THREE.DirectionalLight(0xfff3e2, 3.0); sun.position.set(2.2, 1.1, 2.6); scene.add(sun);
-    scene.add(new THREE.AmbientLight(0x8898b8, 0.22));
+    sun = new THREE.DirectionalLight(0xfff3e2, 3.0); sun.position.set(2.2, 1.1, 2.6); scene.add(sun);
+    amb = new THREE.AmbientLight(0x8898b8, 0.22); scene.add(amb);
     // Sektor-Gitter
     const pts = [];
     for (let la = -75; la <= 75; la += 15) { const y = Math.sin(la * Math.PI / 180), r = Math.cos(la * Math.PI / 180); for (let i = 0; i < 96; i++) { const a = i / 96 * 6.283, b = (i + 1) / 96 * 6.283; pts.push(r * Math.cos(a), y, r * Math.sin(a), r * Math.cos(b), y, r * Math.sin(b)); } }
@@ -105,6 +121,7 @@
 
   // gibt die Bildschirm-Position der Sektor-Markierung zurück (oder null, wenn auf der Rückseite)
   GL.update = function (dt, t, aspect, out) {
+    GL.setSun();
     cam.aspect = aspect; cam.updateProjectionMatrix();
     const cp = Math.cos(GL.pitch);
     cam.position.set(Math.sin(GL.yaw) * cp * GL.dist, Math.sin(GL.pitch) * GL.dist, Math.cos(GL.yaw) * cp * GL.dist);

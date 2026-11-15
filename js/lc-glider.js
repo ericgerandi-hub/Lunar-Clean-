@@ -183,6 +183,93 @@
   };
   // Sitzplatz in der Welt (0 = Pilot, 1.. = Mitflieger)
   GD.seat = function (i, out) { root.updateMatrixWorld(true); return out.set(i === 0 ? -0.36 : 0.36, 0.72, i < 2 ? -0.5 : 0.55).applyMatrix4(craft.matrixWorld); };
+  // Augenhöhe eines Sitzes (für die Kamera des Mitfliegers)
+  GD.seatEye = function (i, out) { GD.seat(i, out); out.y += 0.98; return out; };
+
+  // ---- Saugschlauch des Mitfliegers: hängt unter dem Gleiter und schwingt zum Zielpunkt ----
+  const HN = 9, hoseSegs = [], hMount = new THREE.Vector3(), hA = new THREE.Vector3(), hB = new THREE.Vector3(),
+        hC = new THREE.Vector3(), hP = new THREE.Vector3(), hQ = new THREE.Vector3(), hCur = new THREE.Vector3();
+  let hoseGrp, hoseHead, hoseRing, hoseOnK = 0, hoseInit = false;
+  GD.hoseNozzle = new THREE.Vector3();
+  function buildHose() {
+    hoseGrp = new THREE.Group(); hoseGrp.visible = false; scene.add(hoseGrp);
+    const gm = new THREE.CylinderGeometry(0.16, 0.16, 1, 8); gm.rotateX(Math.PI / 2); gm.translate(0, 0, 0.5);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.85, metalness: 0.05 });
+    for (let i = 0; i < HN; i++) { const m = new THREE.Mesh(gm, mat); m.castShadow = true; hoseGrp.add(m); hoseSegs.push(m); }
+    hoseHead = new THREE.Group();
+    const h = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.19, 0.42, 14), new THREE.MeshStandardMaterial({ color: 0xc8c6c0, roughness: 0.5, metalness: 0.3 }));
+    h.rotation.x = Math.PI / 2; hoseHead.add(h);
+    hoseRing = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.05, 8, 20), new THREE.MeshStandardMaterial({ color: 0, emissive: 0x4fe3ff, emissiveIntensity: 0.8 }));
+    hoseRing.position.z = 0.2; hoseHead.add(hoseRing);
+    hoseGrp.add(hoseHead); hoseInit = true;
+  }
+  // on: Schlauch ausfahren, p: Zielpunkt (Weltkoordinaten)
+  GD.setHose = function (dt, on, p, power) {
+    if (!hoseInit) { if (!scene) return; buildHose(); }
+    hoseOnK += ((on ? 1 : 0) - hoseOnK) * Math.min(1, dt * 5);
+    hoseGrp.visible = hoseOnK > 0.03 && GD.owned;
+    if (!hoseGrp.visible) return;
+    craft.updateMatrixWorld(true);
+    hMount.set(0.36, -0.28, 0.1).applyMatrix4(craft.matrixWorld);          // Austritt unter dem Rumpf
+    if (on && p) hQ.copy(p); else hQ.set(hMount.x, Math.max(B.groundAt(hMount.x, hMount.z), hMount.y - 3.2), hMount.z);
+    hCur.lerp(hQ, Math.min(1, dt * (on ? 6 : 3)));
+    hA.copy(hMount); hB.copy(hCur);
+    hC.copy(hA).lerp(hB, 0.5); hC.y -= Math.min(2.4, hA.distanceTo(hB) * 0.3);   // Durchhang
+    const pt = (u, out) => { const v = 1 - u;                                      // quadratische Bézier
+      return out.set(v * v * hA.x + 2 * v * u * hC.x + u * u * hB.x, v * v * hA.y + 2 * v * u * hC.y + u * u * hB.y, v * v * hA.z + 2 * v * u * hC.z + u * u * hB.z); };
+    for (let i = 0; i < HN; i++) {
+      pt(i / HN, hP); pt((i + 1) / HN, hQ);
+      hoseSegs[i].position.copy(hP); hoseSegs[i].lookAt(hQ); hoseSegs[i].scale.z = hP.distanceTo(hQ);
+    }
+    pt(1, hP); pt(0.93, hQ);
+    hoseHead.position.copy(hP); hoseHead.lookAt(hP.x * 2 - hQ.x, hP.y * 2 - hQ.y, hP.z * 2 - hQ.z);
+    hoseRing.material.emissiveIntensity = 0.5 + (power || 0) * 2.4;
+    GD.hoseNozzle.copy(hP);
+  };
+
+  // ---- Sprengladungen: der Mitflieger wirft sie ab, der Knall reisst den Staub weg ----
+  GD.CHARGE_R = 7.5;          // Radius der Sprengung
+  GD.CHARGE_CD = 2.4;         // Abklingzeit in Sekunden
+  const charges = [];
+  let chargeGeo, chargeMat, ringGeo, ringMat;
+  GD.dropCharge = function (x, y, z, vx, vz) {
+    if (!scene) return null;
+    if (!chargeGeo) {
+      chargeGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.46, 10);
+      chargeMat = new THREE.MeshStandardMaterial({ color: 0xc23a22, roughness: 0.6, emissive: 0xff3010, emissiveIntensity: 0.4 });
+      ringGeo = new THREE.RingGeometry(0.7, 1, 36); ringGeo.rotateX(-Math.PI / 2);
+      ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.2, 1.2), transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+    }
+    const m = new THREE.Mesh(chargeGeo, chargeMat); m.position.set(x, y, z); m.castShadow = true; scene.add(m);
+    const c = { m: m, vx: vx || 0, vz: vz || 0, vy: -7, t: 0, state: 'fall', ring: null };   // kräftig nach unten geworfen
+    charges.push(c); return c;
+  };
+  GD.hasCharges = () => charges.length > 0;
+  // onBlast(x, z, radius) -> Wert in Kilogramm, den die Sprengung freigelegt hat
+  GD.updateCharges = function (dt, onBlast) {
+    for (let i = charges.length - 1; i >= 0; i--) {
+      const c = charges[i];
+      if (c.state === 'fall') {
+        c.vy -= 3.2 * dt; c.m.position.x += c.vx * dt; c.m.position.y += c.vy * dt; c.m.position.z += c.vz * dt;
+        c.m.rotation.x += dt * 2.4; c.m.rotation.z += dt * 1.6;
+        const g = B.groundAt(c.m.position.x, c.m.position.z);
+        if (c.m.position.y <= g + 0.2) { c.m.position.y = g + 0.2; c.state = 'fuse'; c.t = 0; }
+      } else if (c.state === 'fuse') {
+        c.t += dt; c.m.material.emissiveIntensity = (c.t * 9 % 1) < 0.5 ? 2.6 : 0.3;
+        if (c.t > 0.7) {
+          c.state = 'boom'; c.t = 0; c.m.visible = false;
+          if (onBlast) onBlast(c.m.position.x, c.m.position.z, GD.CHARGE_R);
+          c.ring = new THREE.Mesh(ringGeo, ringMat.clone()); c.ring.position.set(c.m.position.x, B.groundAt(c.m.position.x, c.m.position.z) + 0.3, c.m.position.z);
+          scene.add(c.ring);
+        }
+      } else {
+        c.t += dt; const u = c.t / 0.8;
+        c.ring.scale.setScalar(0.6 + u * GD.CHARGE_R); c.ring.material.opacity = Math.max(0, 0.9 * (1 - u));
+        if (u >= 1) { scene.remove(c.ring); c.ring.material.dispose(); scene.remove(c.m); charges.splice(i, 1); }
+      }
+    }
+  };
+  GD.clearCharges = function () { for (const c of charges) { if (c.ring) { scene.remove(c.ring); c.ring.material.dispose(); } scene.remove(c.m); } charges.length = 0; };
 
   GD.update = function (dt, t) {
     if (!GD.owned) return;

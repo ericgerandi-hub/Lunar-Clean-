@@ -75,6 +75,11 @@ Spielplan (alle Entscheidungen des Nutzers): https://claude.ai/artifact/FeVhH9CZ
 - Schwebegleiter (seit 0.10.0, `lc-glider.js`, `UP.glider`): Leertaste/C hoch/runter, Saugrüssel unter `SUCK_ALT` (Stärke `GD.pull()`), Laderaum, Entladen auf Landeplatz/Station. Mitflieger: `riding === 'glider'`.
   Höchstgeschwindigkeit `GD.TOP` (34 m/s seit 0.15.0; begrenzt wird in der Praxis durch Schub/Luftwiderstand in `GD.drive`).
   Mehrspieler wie beim Buggy: `MP.gdrv`, Nachrichten `gin`/`gout`, Lage im Feld `g` der Spieler- und `w`-Nachricht, Merker 32 (fliegt) / 64 (fliegt mit).
+- Mitflieger im Gleiter (seit 0.17.0): statt Handgerät ein **Saugschlauch** (`GD.setHose(dt, an, ziel, staerke)` in lc-glider.js, 9 Segmente auf einer Bézier mit Durchhang, `GD.hoseNozzle` für `vcfg.nozzle`),
+  dazu **Sprengladungen** auf Taste Q (`GD.dropCharge`, `GD.updateCharges(dt, blast)`; `blast()` in lc-main.js raeumt `GD.CHARGE_R` 7,5 m frei und zahlt `BLAST_KEEP` 70 % des Werts sofort aus, Abklingzeit `GD.CHARGE_CD`).
+  Kamera des Mitfliegers über `GD.seatEye(1, out)`, Außenansicht (V) wie beim Buggy.
+- 3D-Mond folgt der Tageszeit (seit 0.17.0): `GL.setSun()` in lc-globe.js dreht die Sonne der Kugel in den Tangentenraum des Markers (Ost/Oben/Nord aus `GL.dirs[GL.cur]`) und dimmt Licht und Ambiente mit `W.sunK`.
+  Achtung beim Testen: im Film-Modus wird immer die Bodenszene gezeichnet, der Globus nur im normalen Renderpfad.
 - Spielstände (seit 0.11.0): 3 Plätze, `slotKey(n)` (Platz 1 = alter Schlüssel), aktiver Platz in `S.slot`, Auswahl-Fenster `#slots` (`openSlots`), `meta` im Spielstand für die Übersicht.
 - Tag/Nacht und Mondsturm (seit 0.12.0): `G.clock` (0..1, 0,25 = Mittag), `DAY_LEN` 960 s, `W.setTime` stellt `W.SUN_DIR` (wird überall mitbenutzt), Licht und Schatten; `W.sunK` = Helligkeit. Sturm: `G.stormLeft/stormNext`, `W.setStorm` (Nebel + Staubwand vor dem Himmel). `updateSky` in lc-main.js; im Mehrspieler gibt der Gastgeber Uhr und Sturm vor (`ph`, `st`).
 - Bau-Hammer (seit 0.12.0, `lc-build.js`, `UP.hammer`, Taste B): `BD.TYPES` (tube, lamp, beacon), Freischaltungen in `G.bunlock`, Bauten in `BD.list` (gespeichert als `builds`). Glasröhre: Einwurf-Punkt `intake`, `BD.deposit`, Staub kommt über `tubeArrive` als Geld an. Mehrspieler: Gäste schicken `bld`, der Gastgeber führt `buildDo` aus und verteilt die Liste (`bl`, `bu`).
