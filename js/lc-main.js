@@ -4,7 +4,7 @@
    ========================================================= */
 (function (LC) {
   const U = LC.U, W = LC.World, D = LC.Dust, B = LC.Base, PL = LC.Player, V = LC.Vacuum, P = LC.Post, A = LC.Audio, UI = LC.UI, SK = LC.Sacks, BG = LC.Buggy, AV = LC.Avatar, GL = LC.Globe, CS = LC.Cutscene, MP = LC.MP, RB = LC.Robots, GD = LC.Glider, BD = LC.Build;
-  const VERSION = '0.19.0';                 // nach jeder Änderung hochzählen
+  const VERSION = '0.19.1';                 // nach jeder Änderung hochzählen
   const SAVE_KEY = 'lunarclean_save_v1', SET_KEY = 'lunarclean_settings_v1';
   const DONE_AT = 0.9995;                  // Sektor gilt erst als fertig, wenn die Anzeige 100 % zeigt
   const PRICE_N = 2, PRICE_G = 15;         // ¢ pro kg: normaler Staub / Glitzerstaub
@@ -94,7 +94,7 @@
     G.stats = { kg: 0, earned: 0, time: 0, sold: 0, sectorDone: false, sector2Done: false, sec2Seen: false, intro: false, mapSeen: false, emoted: false };
     G.stage = 0;
   }
-  const S = { sens: 1, vol: 0.7, music: true, gfx: 'mittel', full: true, name: '', slot: 1 };
+  const S = { sens: 0.5, sv: 2, vol: 0.7, music: true, gfx: 'mittel', full: true, name: '', slot: 1 };
   // mehrere Spielstände: Platz 1 benutzt den alten Schlüssel, damit vorhandene Spielstände bleiben
   const SLOTS = 3, slotKey = n => (n === 1 ? SAVE_KEY : SAVE_KEY + '_s' + n);
   const val = id => UP[id].vals[G.up[id]];
@@ -282,6 +282,8 @@
   let perfT = 0, perfN = 0, perfDone = false;
   const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
 
+  function showSens() { const b = UI.el['sens-val']; if (b) b.textContent = S.sens.toFixed(2).replace('.', ','); }
+
   function pixelRatio() {
     const d = window.devicePixelRatio || 1;
     if (S.gfx === 'schule') {
@@ -327,6 +329,9 @@
 
     try { Object.assign(S, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch (e) {}
     if (['schule', 'niedrig', 'mittel', 'hoch'].indexOf(S.gfx) < 0) S.gfx = 'mittel';
+    // 0.19.1: die Maus war insgesamt zu schnell. Alte Werte passen nicht mehr zur neuen Skala.
+    if (S.sv !== 2) { S.sens = 0.5; S.sv = 2; saveSettings(); }
+    S.sens = U.clamp(+S.sens || 0.5, 0.1, 3);
     // eigener Link für Rechner ohne Grafikkarte: ...?schule=1
     if (/[?&]schule=1/.test(location.search)) { S.gfx = 'schule'; saveSettings(); }
     W.low = S.gfx === 'schule';
@@ -569,8 +574,8 @@
       if (performance.now() - wipeArmed < 4000) { newGame(); e['btn-wipe'].textContent = 'Löschen und neu anfangen'; wipeArmed = 0; shadowFrames = 3; startPlay(true); }
       else { wipeArmed = performance.now(); e['btn-wipe'].textContent = 'Wirklich löschen? Nochmal klicken'; setTimeout(() => { e['btn-wipe'].textContent = 'Löschen und neu anfangen'; }, 4000); }
     });
-    e['set-sens'].value = S.sens; e['set-vol'].value = S.vol; e['set-music'].checked = S.music; e['set-gfx'].value = S.gfx;
-    e['set-sens'].addEventListener('input', () => { S.sens = +e['set-sens'].value; PL.sens = S.sens; saveSettings(); });
+    e['set-sens'].value = S.sens; showSens(); e['set-vol'].value = S.vol; e['set-music'].checked = S.music; e['set-gfx'].value = S.gfx;
+    e['set-sens'].addEventListener('input', () => { S.sens = +e['set-sens'].value; PL.sens = S.sens; showSens(); saveSettings(); });
     e['set-vol'].addEventListener('input', () => { S.vol = +e['set-vol'].value; A.setVolume(S.vol); saveSettings(); });
     setFull(S.full !== false);
     e['btn-full'].addEventListener('click', () => { setFull(!S.full); if (S.full) goFull(); });

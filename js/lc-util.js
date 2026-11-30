@@ -4,6 +4,10 @@
    ========================================================= */
 window.LC = window.LC || {};
 (function (LC) {
+  // Grundempfindlichkeit der Maus: Bogenmaß je Mauspunkt bei Regler 1.0.
+  // Wird vom Spieler, vom Buggy und vom Gleiter benutzt – nur hier ändern.
+  LC.SENS = 0.0009;
+
   const U = {};
 
   U.clamp = (v, a, b) => (v < a ? a : v > b ? b : v);

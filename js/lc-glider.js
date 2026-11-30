@@ -105,8 +105,8 @@
 
   // inp: { f, s, up, fire, mdx, mdy, sens }   cb.onSuck(n, g)
   GD.drive = function (dt, inp, cb) {
-    GD.lookYaw = U.clamp(GD.lookYaw - inp.mdx * 0.0022 * inp.sens, -2.4, 2.4);
-    GD.lookPitch = U.clamp(GD.lookPitch - inp.mdy * 0.0022 * inp.sens, -1.3, 0.9);
+    GD.lookYaw = U.clamp(GD.lookYaw - inp.mdx * LC.SENS * inp.sens, -2.4, 2.4);
+    GD.lookPitch = U.clamp(GD.lookPitch - inp.mdy * LC.SENS * inp.sens, -1.3, 0.9);
     const airborne = GD.alt > 0.3;
     const yr = -inp.s * (airborne ? 1.35 : 0.5); lastYawRate += (yr - lastYawRate) * Math.min(1, dt * 4); GD.heading += lastYawRate * dt;
     const sh = Math.sin(GD.heading), ch = Math.cos(GD.heading), v = GD.vel, p = GD.pos;

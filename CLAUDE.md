@@ -94,6 +94,10 @@ Spielplan (alle Entscheidungen des Nutzers): https://claude.ai/artifact/FeVhH9CZ
   Der Beifahrer sitzt bei `BG.pos.y + 0.32` (lc-main.js) bzw. `+ 0.48` für Mitspieler-Figuren (lc-mp.js) – sonst steckt der Kopf im Dach.
 - Außenansicht (seit 0.14.0): Taste V, `outView` in lc-main.js, gemeinsamer Helfer `LC.chase(cam, pos, yaw, pitch, dist, lookUp)` in lc-world.js.
   Gilt für Buggy (`BG.applyCamera(cam, outside)`), Gleiter (`GD.applyCamera(cam, outside)`) und zu Fuß (eigene Figur über `AV.walk`); Handwerkzeug wird dann nicht gezeichnet.
+- MAUSEMPFINDLICHKEIT (neu geeicht in 0.19.1): Grundwert `LC.SENS` in lc-util.js (Bogenmaß je Mauspunkt bei Regler 1,0), benutzt von lc-player, lc-buggy und lc-glider – nur dort ändern.
+  Vorher 0,0022 mit Regler 0,3–2,5: der KLEINSTE Wert entsprach 30 cm je 360° (bei 800 DPI), der Standard 9 cm – viel zu schnell.
+  Jetzt 0,0009 mit Regler 0,1–3,0, Standard 0,5: 0,1 = 222 cm, 0,5 = 44 cm, 1,0 = 22 cm, 3,0 = 7 cm je 360°. Der Wert steht als Zahl neben dem Regler (`sens-val`).
+  Alte Spielstände werden über `S.sv` einmalig auf 0,5 gesetzt, weil die alten Zahlen auf der neuen Skala etwas anderes bedeuten.
 - SCHULMODUS (seit 0.19.0, für Rechner ohne Grafikkarte): `S.gfx === 'schule'`, per Link `?schule=1` oder in den Einstellungen; Umschalten lädt die Seite neu (Gelände und Shader werden neu gebaut).
   Gemessen in der Sandbox (SwiftShader, 1280×720): 1,15 FPS normal → rund 25 FPS. Der Engpass ist die Füllrate, NICHT Rechnen oder Dreiecke
   (Profiler: `LC.prof = {rechnen:0,zeichnen:0,n:0}` im Testmodus → beides nur 0,8 ms/Bild). Darum regelt `autoRes` in lc-main.js die Auflösung

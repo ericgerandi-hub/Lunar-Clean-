@@ -252,8 +252,8 @@
 
   // inp: {f, s, fire, mdx, mdy, sens}; cb: {onSuck(n, g), spawnStream(from, to, glit)}
   BG.drive = function (dt, inp, cb) {
-    BG.lookYaw = U.clamp(BG.lookYaw - inp.mdx * 0.0022 * inp.sens, -2.5, 2.5);
-    BG.lookPitch = U.clamp(BG.lookPitch - inp.mdy * 0.0022 * inp.sens, -1.1, 1.2);
+    BG.lookYaw = U.clamp(BG.lookYaw - inp.mdx * LC.SENS * inp.sens, -2.5, 2.5);
+    BG.lookPitch = U.clamp(BG.lookPitch - inp.mdy * LC.SENS * inp.sens, -1.1, 1.2);
     // Gas, Bremse, Lenkung
     if (inp.f > 0) BG.speed += (BG.speed < 0 ? 20 : 9.5) * dt;
     else if (inp.f < 0) BG.speed -= (BG.speed > 0 ? 20 : 6) * dt;

@@ -32,7 +32,7 @@
   P.update = function (dt, cfg, ev) {
     // Blick
     P.lookDX = P.mdx; P.lookDY = P.mdy;
-    P.yaw -= P.mdx * 0.0022 * P.sens; P.pitch -= P.mdy * 0.0022 * P.sens;
+    P.yaw -= P.mdx * LC.SENS * P.sens; P.pitch -= P.mdy * LC.SENS * P.sens;
     P.pitch = U.clamp(P.pitch, -1.5, 1.5);
     P.mdx = 0; P.mdy = 0;
 
