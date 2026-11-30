@@ -16,6 +16,7 @@
   W.C = { 1: { x: 0, z: 0 }, 2: { x: 60, z: -260 } };
   W.PASS = { a: { x: 30.6, z: -51.6 }, b: { x: 60, z: -160 }, w: 7.5 };
   W.open = false;                   // Pass frei (Upgrade „tunnel“)?
+  W.low = false;                    // Schulmodus: grobes Gitter, einfacher Boden-Shader, wenig Deko
 
   // ---------- der ganze Mond ----------
   // Die Welt wiederholt sich nach W.P Metern: faehrt man weit genug in eine Richtung,
@@ -323,6 +324,15 @@
 
   // ---------- Gelände-Gitter ----------
   function buildAxis(n) {
+    // Im Schulmodus viel weniger Punkte: 520² Ecken je Sektor sind für Rechner ohne Grafikkarte zu viel.
+    // Fein bleibt nur der Nahbereich, in dem man die Staubschicht wirklich sieht.
+    if (W.low) {
+      const half = 48, step = 1.0, inner = [];
+      for (let i = 0; i <= 96; i++) inner.push(-half + i * step);
+      const outer = []; let s = 1.3, v = half;
+      for (let i = 0; i < 26; i++) { v += s; outer.push(v); s *= 1.28; }
+      return outer.map(o => -o).reverse().concat(inner, outer);
+    }
     const half = W.SECTORS[n].RIM + 34, step = half / 220, inner = [];
     for (let i = 0; i <= 440; i++) inner.push(-half + i * step);
     const outer = []; let s = step * 1.2, v = half;
@@ -367,10 +377,10 @@
 
     if (!W.noiseTex) { W.noiseTex = makeNoiseTexture(); W.normalTex = makeNormalTexture(); }
     const noiseTex = W.noiseTex;
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0xffffff, roughness: 1, metalness: 0,
-      normalMap: W.normalTex, normalScale: new THREE.Vector2(1.15, 1.15)
-    });
+    // Schulmodus: Phong statt Standard – gleiche Optik ohne die teure PBR-Rechnung je Bildpunkt
+    const mat = W.low
+      ? new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 0, specular: 0x000000, normalMap: W.normalTex, normalScale: new THREE.Vector2(1.15, 1.15) })
+      : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, normalMap: W.normalTex, normalScale: new THREE.Vector2(1.15, 1.15) });
     mat.envMapIntensity = 0;
     const uni = {
       dustMap: { value: dustTex }, glitMap: { value: glitTex }, noiseTex: { value: noiseTex },
@@ -387,7 +397,21 @@
         'uniform sampler2D dustMap; uniform sampler2D glitMap; uniform sampler2D noiseTex;',
         'uniform float uTime; uniform float uDustSize; uniform float uHint; uniform float uClean; uniform vec3 uTint; uniform vec2 uCenter; uniform vec4 uCut; varying vec3 vWPos;'
       ].join('\n') + '\n' + sh.fragmentShader
-        .replace('#include <map_fragment>', [
+        .replace('#include <map_fragment>', W.low ? [
+          // Schulmodus: nur das Nötigste – Staub ja/nein, ein Rauschen, kein Glitzer, keine Kanten
+          'if ((dot(vWPos.xz, uCut.xy) - uCut.z) * uCut.w < -0.7) discard;',
+          'vec2 lcP = vWPos.xz - uCenter;',
+          'vec2 dUv = lcP / uDustSize + 0.5;',
+          'float dRaw = texture2D(dustMap, dUv).r;',
+          'vec4 nzA = texture2D(noiseTex, vWPos.xz * 0.37);',
+          'float lcDust = smoothstep(0.30, 0.60, dRaw + (nzA.r - 0.5) * 0.5);',
+          'float lcGlit = texture2D(glitMap, dUv).r;',
+          'float lcCamD = distance(vWPos, cameraPosition);',
+          'vec3 cleanCol = vec3(0.47, 0.48, 0.51) * (0.82 + 0.36 * nzA.b);',
+          'vec3 dustCol = vec3(0.050, 0.043, 0.037) * (0.84 + 0.32 * nzA.g) * uTint;',
+          'dustCol = mix(dustCol, vec3(0.050, 0.050, 0.13) * (0.7 + 0.6 * nzA.r), lcGlit);',
+          'diffuseColor.rgb = mix(cleanCol, dustCol, lcDust);'
+        ].join('\n') : [
           // jedes der beiden Gelände-Gitter zeichnet nur seine Seite der Trennlinie (mit etwas Überlappung)
           'if ((dot(vWPos.xz, uCut.xy) - uCut.z) * uCut.w < -0.7) discard;',
           'vec2 lcP = vWPos.xz - uCenter;',
@@ -413,9 +437,15 @@
           'diffuseColor.rgb *= 1.0 - 0.62 * lcRim * (1.0 - lcDust) * lcNearE;',
           'diffuseColor.rgb += dustCol * 1.6 * smoothstep(0.55, 0.95, lcDust) * (1.0 - smoothstep(0.95, 1.0, lcDust)) * lcNearE;'
         ].join('\n'))
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.58, 1.0, lcDust);')
-        .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.directSpecular *= mix(1.0, 0.08, lcDust);')
-        .replace('#include <normal_fragment_maps>', [
+        .replace('#include <roughnessmap_fragment>', W.low ? '#include <roughnessmap_fragment>' : 'float roughnessFactor = mix(0.58, 1.0, lcDust);')
+        .replace('#include <aomap_fragment>', W.low ? '#include <aomap_fragment>' : '#include <aomap_fragment>\n reflectedLight.directSpecular *= mix(1.0, 0.08, lcDust);')
+        .replace('#include <normal_fragment_maps>', W.low ? [
+          // Schulmodus: nur eine Abfrage statt zweier, ohne Entfernungs-Abschwaechung
+          'vec3 mapN = texture2D(normalMap, vUv).xyz * 2.0 - 1.0;',
+          'mapN.xy *= normalScale * 0.9;',
+          'mapN = normalize(mapN);',
+          'normal = perturbNormal2Arb(-vViewPosition, normal, mapN, faceDirection);'
+        ].join('\n') : [
           'vec3 mapN = texture2D(normalMap, vUv).xyz * 2.0 - 1.0;',
           'vec3 mapN2 = texture2D(normalMap, vUv * 0.19 + vec2(0.37, 0.11)).xyz * 2.0 - 1.0;',
           'float lcNF = 1.0 - smoothstep(60.0, 220.0, lcCamD);',
@@ -423,7 +453,10 @@
           'mapN = normalize(mapN);',
           'normal = perturbNormal2Arb(-vViewPosition, normal, mapN, faceDirection);'
         ].join('\n'))
-        .replace('#include <emissivemap_fragment>', [
+        .replace('#include <emissivemap_fragment>', W.low ? [
+          'totalEmissiveRadiance += vec3(0.05, 0.08, 0.2) * lcGlit * lcDust;',
+          'totalEmissiveRadiance += vec3(1.0, 0.42, 0.10) * lcDust * uHint * (0.55 + 0.45 * sin(uTime * 4.0)) * step(length(lcP), uClean);'
+        ].join('\n') : [
           'vec2 lcCell = floor(vWPos.xz * 24.0);',
           'float lcH = fract(sin(dot(lcCell, vec2(127.1, 311.7))) * 43758.5453);',
           'vec3 lcV = normalize(cameraPosition - vWPos);',
@@ -438,14 +471,14 @@
     };
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(W.C[sn].x, 0, W.C[sn].z);
-    mesh.receiveShadow = true; mesh.castShadow = true;
-    mesh.frustumCulled = false;
+    mesh.receiveShadow = !W.low; mesh.castShadow = !W.low;
+    mesh.frustumCulled = W.low;
     return mesh;
   }
 
   // ---------- Himmel ----------
   function buildStars() {
-    const rnd = U.rng(777), N = 5200;
+    const rnd = U.rng(777), N = W.low ? 1100 : 5200;
     const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), size = new Float32Array(N);
     const band = new THREE.Vector3(0.35, 0.6, 0.72).normalize();   // Achse der Milchstraße
     const v = new THREE.Vector3();
@@ -582,7 +615,7 @@
   }
 
   W.boulders = [];
-  const ROCK_MAX = 110;
+  const ROCK_MAX = 110;   // im Schulmodus weniger, siehe fillRocks
   let rockMeshes = { 1: [], 2: [] };
   function buildRocks(scene) {
     const geos = [rockGeometry(1), rockGeometry(2), rockGeometry(3)];
@@ -683,7 +716,7 @@
     const sun = new THREE.DirectionalLight(0xfff3e2, 2.9);
     sun.position.copy(W.SUN_DIR).multiplyScalar(440);
     sun.target.position.set(0, 0, 0);
-    sun.castShadow = true;
+    sun.castShadow = !W.low;          // im Schulmodus gar keine Schattenkarte
     sun.shadow.mapSize.set(4096, 4096);
     sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.16; sun.shadow.radius = 1.6;
     scene.add(sun); scene.add(sun.target);

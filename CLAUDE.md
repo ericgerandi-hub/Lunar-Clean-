@@ -94,6 +94,16 @@ Spielplan (alle Entscheidungen des Nutzers): https://claude.ai/artifact/FeVhH9CZ
   Der Beifahrer sitzt bei `BG.pos.y + 0.32` (lc-main.js) bzw. `+ 0.48` für Mitspieler-Figuren (lc-mp.js) – sonst steckt der Kopf im Dach.
 - Außenansicht (seit 0.14.0): Taste V, `outView` in lc-main.js, gemeinsamer Helfer `LC.chase(cam, pos, yaw, pitch, dist, lookUp)` in lc-world.js.
   Gilt für Buggy (`BG.applyCamera(cam, outside)`), Gleiter (`GD.applyCamera(cam, outside)`) und zu Fuß (eigene Figur über `AV.walk`); Handwerkzeug wird dann nicht gezeichnet.
+- SCHULMODUS (seit 0.19.0, für Rechner ohne Grafikkarte): `S.gfx === 'schule'`, per Link `?schule=1` oder in den Einstellungen; Umschalten lädt die Seite neu (Gelände und Shader werden neu gebaut).
+  Gemessen in der Sandbox (SwiftShader, 1280×720): 1,15 FPS normal → rund 25 FPS. Der Engpass ist die Füllrate, NICHT Rechnen oder Dreiecke
+  (Profiler: `LC.prof = {rechnen:0,zeichnen:0,n:0}` im Testmodus → beides nur 0,8 ms/Bild). Darum regelt `autoRes` in lc-main.js die Auflösung
+  selbst auf ~30 FPS ein (`autoPx` 0,22–0,8; `?px=0.35` setzt sie fest zum Messen).
+  Weiteres im Schulmodus: kein Post (P.plan/`P.want`), keine Schatten, `W.low` → grobes Geländegitter (fein nur ±48 m), Phong statt Standard,
+  einfacher Boden-Shader, 1100 statt 5200 Sterne, Gelände mit Frustum-Culling.
+  ZWEI FALLEN, die beide erst nach Stunden auffielen: (1) `renderer.shadowMap.enabled`, `toneMapping` und `outputEncoding` müssen VOR dem Bauen der Szene
+  gesetzt sein – three.js backt das in jeden Shader; danach gesetzt bleibt das Bild fast schwarz. (2) Der vereinfachte `map_fragment`-Block muss
+  `lcP`, `lcGlit` und `lcCamD` weiterhin definieren, sonst kompiliert der spätere `emissivemap_fragment`-Block nicht und das Gelände verschwindet ganz
+  (Shader-Fehler landen in der Konsole, nicht als Ausnahme – im Test `page.on('console')` mitlesen).
 - Trailer: Film-Modus `LC.debug.film` / `LC.debug.step(dt)` (nur `?test=1`); Szenen und Skripte lagen im Scratchpad (nicht im Repo). Rechnen in der Sandbox ist sehr langsam (Software-Grafik).
 - Reihenfolge, die der Nutzer will: (Mehrspieler und Putzroboter sind fertig,) Automatisierung (Luftkanäle, Staubpresse, Drohnen), Rakete als echtes Ziel, eigene Gebäude an der Basis bauen.
 - Noch nicht gebaut (siehe Spielplan): Gleiter, Raumschiff, Luftkanäle, Staubpresse, Drohnen,

@@ -15,15 +15,19 @@
     return new THREE.ShaderMaterial(Object.assign({ vertexShader: VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false }, extra || {}));
   }
 
+  // MUSS aufgerufen werden, bevor die Szene gebaut wird: three.js backt Farbraum und Belichtung
+  // in jeden Shader ein. Wird das erst danach gestellt, bleibt das ganze Bild fast schwarz.
+  P.plan = function (renderer, quality) {
+    // Im Schulmodus wird direkt gezeichnet: HDR-Ziel, Bloom und Filmkurve kosten mehrere Vollbild-Durchgaenge.
+    P.want = quality !== 'schule' && renderer.capabilities.isWebGL2 && !!renderer.extensions.get('EXT_color_buffer_float') && !/[?&]nopost/.test(location.search);
+    if (P.want) { renderer.toneMapping = THREE.NoToneMapping; renderer.outputEncoding = THREE.LinearEncoding; }
+    else { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = P.exposure; renderer.outputEncoding = THREE.sRGBEncoding; }
+    return P.want;
+  };
   P.init = function (renderer, w, h, quality) {
-    const ok = renderer.capabilities.isWebGL2 && !!renderer.extensions.get('EXT_color_buffer_float') && !/[?&]nopost/.test(location.search);
+    const ok = P.want === undefined ? P.plan(renderer, quality) : P.want;
     P.enabled = ok;
-    if (!ok) {
-      renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = P.exposure;
-      renderer.outputEncoding = THREE.sRGBEncoding;
-      return;
-    }
-    renderer.toneMapping = THREE.NoToneMapping; renderer.outputEncoding = THREE.LinearEncoding;
+    if (!ok) return;
     quadScene = new THREE.Scene(); quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null); quad.frustumCulled = false; quadScene.add(quad);
 

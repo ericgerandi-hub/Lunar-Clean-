@@ -4,7 +4,7 @@
    ========================================================= */
 (function (LC) {
   const U = LC.U, W = LC.World, D = LC.Dust, B = LC.Base, PL = LC.Player, V = LC.Vacuum, P = LC.Post, A = LC.Audio, UI = LC.UI, SK = LC.Sacks, BG = LC.Buggy, AV = LC.Avatar, GL = LC.Globe, CS = LC.Cutscene, MP = LC.MP, RB = LC.Robots, GD = LC.Glider, BD = LC.Build;
-  const VERSION = '0.18.0';                 // nach jeder Änderung hochzählen
+  const VERSION = '0.19.0';                 // nach jeder Änderung hochzählen
   const SAVE_KEY = 'lunarclean_save_v1', SET_KEY = 'lunarclean_settings_v1';
   const DONE_AT = 0.9995;                  // Sektor gilt erst als fertig, wenn die Anzeige 100 % zeigt
   const PRICE_N = 2, PRICE_G = 15;         // ¢ pro kg: normaler Staub / Glitzerstaub
@@ -284,6 +284,11 @@
 
   function pixelRatio() {
     const d = window.devicePixelRatio || 1;
+    if (S.gfx === 'schule') {
+      const m = /[?&]px=([0-9.]+)/.exec(location.search);          // fest vorgeben (zum Messen)
+      if (m) { autoPx = 0; return Math.min(d, 1) * +m[1]; }
+      return Math.min(d, 1) * autoPx;
+    }
     return S.gfx === 'niedrig' ? Math.min(d, 1) * 0.75 : S.gfx === 'hoch' ? Math.min(d, 2) : Math.min(d, 1.25);
   }
 
@@ -321,7 +326,12 @@
     scene.add(camera);
 
     try { Object.assign(S, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); } catch (e) {}
-    if (['niedrig', 'mittel', 'hoch'].indexOf(S.gfx) < 0) S.gfx = 'mittel';
+    if (['schule', 'niedrig', 'mittel', 'hoch'].indexOf(S.gfx) < 0) S.gfx = 'mittel';
+    // eigener Link für Rechner ohne Grafikkarte: ...?schule=1
+    if (/[?&]schule=1/.test(location.search)) { S.gfx = 'schule'; saveSettings(); }
+    W.low = S.gfx === 'schule';
+    if (W.low) renderer.shadowMap.enabled = false;   // muss VOR dem Bauen aus sein, sonst bleibt alles im Schatten
+    P.plan(renderer, S.gfx);                         // Farbraum/Belichtung ebenfalls vor dem Bauen festlegen
 
     addFlats();
     D.init();
@@ -567,7 +577,12 @@
     e['set-full'].addEventListener('change', () => { setFull(e['set-full'].checked); if (S.full) goFull(); });
     e['set-music'].addEventListener('change', () => { S.music = e['set-music'].checked; A.setMusic(S.music); saveSettings(); });
     e['set-gfx'].addEventListener('change', () => {
-      S.gfx = e['set-gfx'].value; saveSettings(); perfDone = true;
+      const vorher = S.gfx, jetzt = e['set-gfx'].value;
+      S.gfx = jetzt; saveSettings(); perfDone = true;
+      if ((vorher === 'schule') !== (jetzt === 'schule')) {   // Gelände und Shader werden neu gebaut
+        save(); UI.toast('Grafik wird umgestellt – einen Moment …', '', 3);
+        setTimeout(() => location.reload(), 400); return;
+      }
       pxRatio = pixelRatio(); renderer.setPixelRatio(pxRatio); resize(false);
     });
   }
@@ -1122,6 +1137,20 @@
 
   // Aussenansicht (Taste V): Kamera hinter Fahrzeug oder Figur
   let outView = false, walkPh = 0, camRefresh = null;
+  // Schulmodus: die Auflösung regelt sich selbst auf etwa 30 Bilder/s ein
+  let autoPx = 0.45, autoT = 0, autoN = 0;
+  function autoRes(dt) {
+    if (S.gfx !== 'schule' || !autoPx || state !== 'play') return;
+    autoT += dt; autoN++;
+    if (autoT < 1.5) return;
+    const fps = autoN / autoT; autoT = 0; autoN = 0;
+    let p = autoPx;
+    if (fps < 24) p -= 0.05; else if (fps > 46) p += 0.05;
+    p = U.clamp(p, 0.22, 0.8);
+    if (Math.abs(p - autoPx) > 0.001) {
+      autoPx = p; pxRatio = pixelRatio(); renderer.setPixelRatio(pxRatio); resize(false);
+    }
+  }
   function toggleView() {
     outView = !outView;
     if (!outView) { avatar.root.visible = false; camera.up.set(0, 1, 0); }
@@ -1129,6 +1158,7 @@
     UI.toast(outView ? 'Außenansicht – <kbd>V</kbd> zurück in die Innenansicht' : 'Innenansicht', '', 2.2);
   }
   LC.debug_view = () => outView;
+  LC.debug_gfx = () => S.gfx;
   LC.debug_riding = () => riding;
   LC.debug_ride = v => { if (v) startRide(v); else stopRide(true); };   // nur zum Testen
   function tubeArrive(n, g) { if (MP.guest) { tubeT = 1.2; return; } const v = Math.round(n * PRICE_N + g * PRICE_G); if (v > 0) { G.money += v; G.stats.earned += v; tubePaid += v; tubeT = 1.2; } }
@@ -1213,7 +1243,13 @@
       perfT += dt; perfN++;
       if (perfT > 6) {
         perfDone = true;
-        if (perfN / perfT < 27 && S.gfx !== 'niedrig') {
+        const fps = perfN / perfT;
+        if (fps < 10 && S.gfx !== 'schule') {
+          // so langsam läuft es nur ohne Grafikkarte: Schulmodus und Seite neu laden
+          S.gfx = 'schule'; UI.el['set-gfx'].value = 'schule'; saveSettings(); save();
+          UI.toast('Dieser Rechner hat keine Grafikkarte – ich stelle auf „Schul-PC“ um und lade neu.', 'gold', 5);
+          setTimeout(() => location.reload(), 2200);
+        } else if (fps < 27 && S.gfx !== 'niedrig' && S.gfx !== 'schule') {
           S.gfx = 'niedrig'; UI.el['set-gfx'].value = 'niedrig'; saveSettings();
           pxRatio = pixelRatio(); renderer.setPixelRatio(pxRatio); resize(false);
           UI.toast('Grafik auf „Niedrig“ gestellt, damit es flüssiger läuft (in der Pause änderbar).', '', 7);
@@ -1221,10 +1257,14 @@
       }
     }
     if (dt > 0.05) dt = 0.05; if (dt <= 0) dt = 0.001;
+    autoRes(dt);
+    const pr = TEST && LC.prof, t0 = pr ? performance.now() : 0;
     update(dt);
+    const t1 = pr ? performance.now() : 0;
     if (shadowFrames > 0) { shadowFrames--; renderer.shadowMap.needsUpdate = true; }
     if (state === 'globe' || (state === 'cut' && CS.view === 'globe')) P.render(renderer, GL.scene, GL.camera, null, null, time);
     else P.render(renderer, scene, camera, state === 'menu' || state === 'cut' || emote || outView ? null : V.scene, V.camera, time);
+    if (pr) { LC.prof.rechnen += t1 - t0; LC.prof.zeichnen += performance.now() - t1; LC.prof.n++; }
   }
 
   function update(dt) {
@@ -1488,6 +1528,7 @@
   // Für Tests und zum Ausprobieren in der Konsole
   LC.debug = {
     get state() { return state; }, setState, save, newGame,
+    get renderer() { return renderer; },
     tp: (x, z, yaw, pitch) => { PL.reset(x, z, yaw || 0); if (pitch != null) PL.pitch = pitch; },
     fire: v => { fire = v; }, money: v => { G.money += v; }, interact, buy,
     sim: (sec, fn) => { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { if (fn) fn(i / 60); update(1 / 60); } },
