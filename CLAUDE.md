@@ -98,6 +98,16 @@ Spielplan (alle Entscheidungen des Nutzers): https://claude.ai/artifact/FeVhH9CZ
   Vorher 0,0022 mit Regler 0,3–2,5: der KLEINSTE Wert entsprach 30 cm je 360° (bei 800 DPI), der Standard 9 cm – viel zu schnell.
   Jetzt 0,0009 mit Regler 0,1–3,0, Standard 0,5: 0,1 = 222 cm, 0,5 = 44 cm, 1,0 = 22 cm, 3,0 = 7 cm je 360°. Der Wert steht als Zahl neben dem Regler (`sens-val`).
   Alte Spielstände werden über `S.sv` einmalig auf 0,5 gesetzt, weil die alten Zahlen auf der neuen Skala etwas anderes bedeuten.
+- WORAN ES WIRKLICH HAENGT (gemessen 7.12.26, Blickrichtung im Schulmodus): Himmel 59 fps, nach oben 49, auf den Boden 29, HORIZONT 23.
+  Der Horizont ist der schlimmste Fall, weil dort die gestreckten Fernringe dasselbe Pixel immer wieder fuellen. Shader und Dreiecke sind es NICHT
+  (Normal-Map weglassen brachte 3 %). Was half: kein `discard` im Schulmodus (schaltet die fruehe Tiefenpruefung wieder an) und nur das Gitter des
+  Kraters zeichnen, in dem man steht (`W.showOnly(n)` aus `setSec`) – zusammen 14,6 auf 16,4 fps, mit der neuen Aufloesungsregelung dann 23.
+- MAUS-GLAETTUNG WIEDER RAUS (war 0.20.0, raus in 0.20.1): bei 3 Bildern/s drehte die Ansicht ueber eine Sekunde weiter, nachdem der Nutzer die Maus
+  laengst abgesetzt hatte. Der Nutzer beschrieb das als "man dreht sich nach unten statt nach unten zu schauen". Nicht wieder einbauen.
+  Die Kamera selbst ist nachgemessen in Ordnung: Ordnung 'YXZ', Verkippung 0 Grad bei jedem Pitch, Blickhoehe = Pitch.
+- Namenserkennung allein reicht NICHT: eine eingebaute Intel-Grafik meldet sich nicht als Software, ist aber zu langsam. Darum misst das Spiel
+  seit 0.20.1 die ersten 2,5 Sekunden und schaltet unter 15 fps auf Schulmodus – und haengt dabei `schule=1` an die ADRESSE, weil Schul-PCs die
+  gespeicherten Einstellungen beim Abmelden oft loeschen.
 - GRAFIK WIRD JETZT SELBST ERKANNT (seit 0.20.0): `grafikName()` in lc-main.js liest `WEBGL_debug_renderer_info` aus. Meldet sich die Karte als
   swiftshader/llvmpipe/basic render/software oder fehlt WebGL 2, wird `S.gfx = 'schule'` gesetzt – VOR `W.build`, also ohne Neuladen.
   `S.auto` (Standard true) schaltet das ab, sobald der Nutzer die Stufe selbst waehlt oder `?schule=1` / `?gfx=<stufe>` im Link steht.

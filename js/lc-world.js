@@ -153,6 +153,10 @@
   }
   genCraters(1); genCraters(2);
   // „aktueller Sektor“ = der, in dem der Spieler gerade steht (für Anzeige, Karte, Schatten)
+  W.showOnly = function (n) {              // nur im Schulmodus benutzt
+    if (!W.low || !W.terrains[1] || !W.terrains[2]) return;
+    W.terrains[1].visible = n === 1; W.terrains[2].visible = n === 2;
+  };
   W.setSector = function (n) {
     const c = W.SECTORS[n]; W.sec = n; W.cfg = c;
     W.CR = c.CR; W.RIM = c.RIM; W.RIM_H = c.RIM_H; W.LIMIT = c.LIMIT; W.DUST_SIZE = c.SIZE; W.CLEAN = c.CLEAN;
@@ -398,8 +402,9 @@
         'uniform float uTime; uniform float uDustSize; uniform float uHint; uniform float uClean; uniform vec3 uTint; uniform vec2 uCenter; uniform vec4 uCut; varying vec3 vWPos;'
       ].join('\n') + '\n' + sh.fragmentShader
         .replace('#include <map_fragment>', W.low ? [
-          // Schulmodus: nur das Nötigste – Staub ja/nein, ein Rauschen, kein Glitzer, keine Kanten
-          'if ((dot(vWPos.xz, uCut.xy) - uCut.z) * uCut.w < -0.7) discard;',
+          // Schulmodus: nur das Nötigste. KEIN discard – das schaltet die frühe Tiefenprüfung ab,
+          // und am Horizont füllen die gestreckten Fernringe dann dasselbe Pixel immer wieder neu.
+          // Stattdessen wird nur das Gitter des Kraters gezeichnet, in dem man steht (W.showOnly).
           'vec2 lcP = vWPos.xz - uCenter;',
           'vec2 dUv = lcP / uDustSize + 0.5;',
           'float dRaw = texture2D(dustMap, dUv).r;',

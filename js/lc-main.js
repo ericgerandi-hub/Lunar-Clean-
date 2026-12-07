@@ -4,7 +4,7 @@
    ========================================================= */
 (function (LC) {
   const U = LC.U, W = LC.World, D = LC.Dust, B = LC.Base, PL = LC.Player, V = LC.Vacuum, P = LC.Post, A = LC.Audio, UI = LC.UI, SK = LC.Sacks, BG = LC.Buggy, AV = LC.Avatar, GL = LC.Globe, CS = LC.Cutscene, MP = LC.MP, RB = LC.Robots, GD = LC.Glider, BD = LC.Build;
-  const VERSION = '0.20.0';                 // nach jeder Änderung hochzählen
+  const VERSION = '0.20.1';                 // nach jeder Änderung hochzählen
   const SAVE_KEY = 'lunarclean_save_v1', SET_KEY = 'lunarclean_settings_v1';
   const DONE_AT = 0.9995;                  // Sektor gilt erst als fertig, wenn die Anzeige 100 % zeigt
   const PRICE_N = 2, PRICE_G = 15;         // ¢ pro kg: normaler Staub / Glitzerstaub
@@ -184,7 +184,7 @@
   // In welchem Krater steht der Spieler? Danach richten sich Anzeige, Karte, Wegweiser und Schatten.
   function setSec(n, force) {
     if (!force && W.sec === n && G.sec === n) return;
-    W.setSector(n); G.sec = n;
+    W.setSector(n); W.showOnly(n); G.sec = n;
     LC.Map.reconfigure(); LC.Map.home = n === 1 ? B.silo : BG.stations[2];
     shadowFrames = 3;
   }
@@ -295,21 +295,6 @@
     const schwach = /swiftshader|llvmpipe|softpipe|basic render|basic display|mesa offscreen|software|apple paravirtual/i.test(name)
       || !renderer.capabilities.isWebGL2;
     return { name: name, schwach: schwach };
-  }
-
-  // Bei wenigen Bildern je Sekunde sammelt sich die Mausbewegung eines ganzen Bildes an und
-  // wird auf einen Schlag angewendet – die Ansicht springt und schießt über das Ziel hinaus.
-  // Ab etwa 20 Bildern/s abwärts wird die Bewegung deshalb auf mehrere Bilder verteilt.
-  // Über 20 Bildern/s bleibt alles wie vorher: k = 1, also nichts verändert.
-  let restDX = 0, restDY = 0;
-  function mausSchritt(dt) {
-    restDX += PL.mdx; restDY += PL.mdy; PL.mdx = 0; PL.mdy = 0;
-    const k = dt < 0.05 ? 1 : U.clamp(0.05 / dt + 0.35, 0.35, 1);
-    const dx = restDX * k, dy = restDY * k;
-    restDX -= dx; restDY -= dy;
-    if (Math.abs(restDX) < 0.02) restDX = 0;
-    if (Math.abs(restDY) < 0.02) restDY = 0;
-    PL.mdx = dx; PL.mdy = dy;
   }
 
   function showSens() { const b = UI.el['sens-val']; if (b) b.textContent = S.sens.toFixed(2).replace('.', ','); }
@@ -446,7 +431,7 @@
     UI.show('pause', s === 'pause'); UI.show('shop', s === 'shop');
     UI.show('hud', s === 'play' || s === 'shop' || s === 'pause' || s === 'wait' || s === 'map');
     showEl('globe-ui', s === 'globe'); showEl('cine', s === 'cut'); if (s !== 'shop') showEl('info', false);
-    if (s !== 'play') { fire = false; PL.keys = {}; PL.mdx = PL.mdy = 0; restDX = restDY = 0; A.setJet(0); endEmote(); setEmoteMenu(false); }
+    if (s !== 'play') { fire = false; PL.keys = {}; PL.mdx = PL.mdy = 0; A.setJet(0); endEmote(); setEmoteMenu(false); }
     if (s !== 'cut') { $('black').style.opacity = 0; $('flash').style.opacity = 0; }
     showEl('keys', s !== 'map');
     if (s === 'pause') { renderStats(); showEl('row-wipe', !MP.active); $('pause-sub').textContent = MP.guest ? 'Mehrspieler · Raum ' + MP.code + ' · Die Welt gehört ' + (MP.hostName || 'dem Gastgeber') + ' und wird dort gespeichert.' : MP.host ? 'Mehrspieler · Raum ' + MP.code + ' · Das Spiel läuft für die anderen weiter.' : 'Dein Fortschritt wird automatisch gespeichert.'; }
@@ -1196,7 +1181,7 @@
     // Band von 20 bis 32 Bildern/s: darunter gröber, darüber wieder feiner.
     // Die obere Schwelle muss erreichbar sein, sonst bleibt die Auflösung unten kleben.
     if (fps < 20) p -= 0.04; else if (fps > 32) p += 0.04;
-    p = U.clamp(p, 0.3, 0.9);
+    p = U.clamp(p, 0.25, 0.9);
     if (Math.abs(p - autoPx) > 0.001) {
       autoPx = p; pxRatio = pixelRatio(); renderer.setPixelRatio(pxRatio); resize(false);
     }
@@ -1209,7 +1194,6 @@
   }
   LC.debug_view = () => outView;
   LC.debug_gfx = () => S.gfx;
-  LC.debug_maus = dt => { mausSchritt(dt); return { dx: PL.mdx, rest: restDX }; };
   LC.debug_riding = () => riding;
   LC.debug_ride = v => { if (v) startRide(v); else stopRide(true); };   // nur zum Testen
   function tubeArrive(n, g) { if (MP.guest) { tubeT = 1.2; return; } const v = Math.round(n * PRICE_N + g * PRICE_G); if (v > 0) { G.money += v; G.stats.earned += v; tubePaid += v; tubeT = 1.2; } }
@@ -1290,18 +1274,25 @@
     fpsAcc += dt; fpsN++;
     if (fpsAcc >= 1) { UI.fps(Math.round(fpsN / fpsAcc) + ' FPS'); fpsAcc = 0; fpsN = 0; }
     // läuft es zu langsam? Dann einmalig automatisch auf niedrige Grafik stellen
-    if (state === 'play' && !perfDone && !TEST) {
+    // Nach dem Namen der Grafikkarte zu gehen reicht nicht: eine eingebaute Intel-Grafik
+    // meldet sich nicht als "Software", ist aber trotzdem zu langsam. Darum wird gemessen.
+    if (state === 'play' && !perfDone) {
       perfT += dt; perfN++;
-      if (perfT > 6) {
+      if (perfT > 2.5) {
         perfDone = true;
         const fps = perfN / perfT;
-        if (fps < 10 && S.gfx !== 'schule') {
-          // so langsam läuft es nur ohne Grafikkarte: Schulmodus und Seite neu laden
+        if (fps < 15 && S.gfx !== 'schule' && !/[?&]noauto/.test(location.search)) {
           S.gfx = 'schule'; UI.el['set-gfx'].value = 'schule'; saveSettings(); save();
-          UI.toast('Dieser Rechner hat keine Grafikkarte – ich stelle auf „Schul-PC“ um und lade neu.', 'gold', 5);
-          setTimeout(() => location.reload(), 2200);
-        } else if (fps < 27 && S.gfx !== 'niedrig' && S.gfx !== 'schule') {
-          S.gfx = 'niedrig'; UI.el['set-gfx'].value = 'niedrig'; saveSettings();
+          UI.toast('Nur ' + Math.round(fps) + ' Bilder/s – ich stelle auf „Schul-PC“ um und lade neu.', 'gold', 4);
+          // schule=1 wandert in die Adresse: dann wirkt es auch, wenn der Rechner die
+          // Einstellungen beim Abmelden löscht (Schul-PCs tun das oft).
+          setTimeout(() => {
+            const u = new URL(location.href);
+            u.searchParams.set('schule', '1'); u.searchParams.set('neu', String(Date.now() % 100000));
+            location.replace(u.toString());
+          }, 1800);
+        } else if (fps < 30 && S.gfx !== 'niedrig' && S.gfx !== 'schule') {
+          S.gfx = 'niedrig'; UI.el['set-gfx'].value = 'niedrig'; S.auto = false; saveSettings();
           pxRatio = pixelRatio(); renderer.setPixelRatio(pxRatio); resize(false);
           UI.toast('Grafik auf „Niedrig“ gestellt, damit es flüssiger läuft (in der Pause änderbar).', '', 7);
         }
@@ -1310,7 +1301,6 @@
     if (dt <= 0) dt = 0.001;
     if (dt > 0.3) dt = 0.3;             // nach einem Hänger nicht die ganze Pause nachholen
     autoRes(dt);
-    if (state === 'play') mausSchritt(dt);   // mit der ECHTEN Bildzeit, nicht der des Teilschritts
     const pr = TEST && LC.prof, t0 = pr ? performance.now() : 0;
     // Bei wenigen Bildern je Sekunde in Teilschritten rechnen: sonst läuft das Spiel in
     // Zeitlupe (es wurde früher auf 0,05 s je Bild gedeckelt) und die Steuerung fühlt sich
@@ -1588,6 +1578,7 @@
   LC.debug = {
     get state() { return state; }, setState, save, newGame,
     get renderer() { return renderer; },
+    get camera() { return camera; },
     tp: (x, z, yaw, pitch) => { PL.reset(x, z, yaw || 0); if (pitch != null) PL.pitch = pitch; },
     fire: v => { fire = v; }, money: v => { G.money += v; }, interact, buy,
     sim: (sec, fn) => { const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { if (fn) fn(i / 60); update(1 / 60); } },
