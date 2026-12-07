@@ -4,7 +4,7 @@
    ========================================================= */
 (function (LC) {
   const U = LC.U, W = LC.World, D = LC.Dust, B = LC.Base, PL = LC.Player, V = LC.Vacuum, P = LC.Post, A = LC.Audio, UI = LC.UI, SK = LC.Sacks, BG = LC.Buggy, AV = LC.Avatar, GL = LC.Globe, CS = LC.Cutscene, MP = LC.MP, RB = LC.Robots, GD = LC.Glider, BD = LC.Build;
-  const VERSION = '0.19.1';                 // nach jeder Änderung hochzählen
+  const VERSION = '0.20.0';                 // nach jeder Änderung hochzählen
   const SAVE_KEY = 'lunarclean_save_v1', SET_KEY = 'lunarclean_settings_v1';
   const DONE_AT = 0.9995;                  // Sektor gilt erst als fertig, wenn die Anzeige 100 % zeigt
   const PRICE_N = 2, PRICE_G = 15;         // ¢ pro kg: normaler Staub / Glitzerstaub
@@ -94,7 +94,7 @@
     G.stats = { kg: 0, earned: 0, time: 0, sold: 0, sectorDone: false, sector2Done: false, sec2Seen: false, intro: false, mapSeen: false, emoted: false };
     G.stage = 0;
   }
-  const S = { sens: 0.5, sv: 2, vol: 0.7, music: true, gfx: 'mittel', full: true, name: '', slot: 1 };
+  const S = { sens: 0.5, sv: 2, vol: 0.7, music: true, gfx: 'mittel', auto: true, full: true, name: '', slot: 1 };
   // mehrere Spielstände: Platz 1 benutzt den alten Schlüssel, damit vorhandene Spielstände bleiben
   const SLOTS = 3, slotKey = n => (n === 1 ? SAVE_KEY : SAVE_KEY + '_s' + n);
   const val = id => UP[id].vals[G.up[id]];
@@ -282,6 +282,36 @@
   let perfT = 0, perfN = 0, perfDone = false;
   const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
 
+  // Welche Grafik steckt im Rechner? Leer, wenn der Browser es nicht verrät.
+  let schwacheKarte = '';
+  function grafikName() {
+    let name = '';
+    try {
+      const gl = renderer.getContext();
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      if (ext) name = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '');
+      if (!name) name = String(gl.getParameter(gl.RENDERER) || '');
+    } catch (e) {}
+    const schwach = /swiftshader|llvmpipe|softpipe|basic render|basic display|mesa offscreen|software|apple paravirtual/i.test(name)
+      || !renderer.capabilities.isWebGL2;
+    return { name: name, schwach: schwach };
+  }
+
+  // Bei wenigen Bildern je Sekunde sammelt sich die Mausbewegung eines ganzen Bildes an und
+  // wird auf einen Schlag angewendet – die Ansicht springt und schießt über das Ziel hinaus.
+  // Ab etwa 20 Bildern/s abwärts wird die Bewegung deshalb auf mehrere Bilder verteilt.
+  // Über 20 Bildern/s bleibt alles wie vorher: k = 1, also nichts verändert.
+  let restDX = 0, restDY = 0;
+  function mausSchritt(dt) {
+    restDX += PL.mdx; restDY += PL.mdy; PL.mdx = 0; PL.mdy = 0;
+    const k = dt < 0.05 ? 1 : U.clamp(0.05 / dt + 0.35, 0.35, 1);
+    const dx = restDX * k, dy = restDY * k;
+    restDX -= dx; restDY -= dy;
+    if (Math.abs(restDX) < 0.02) restDX = 0;
+    if (Math.abs(restDY) < 0.02) restDY = 0;
+    PL.mdx = dx; PL.mdy = dy;
+  }
+
   function showSens() { const b = UI.el['sens-val']; if (b) b.textContent = S.sens.toFixed(2).replace('.', ','); }
 
   function pixelRatio() {
@@ -333,9 +363,20 @@
     if (S.sv !== 2) { S.sens = 0.5; S.sv = 2; saveSettings(); }
     S.sens = U.clamp(+S.sens || 0.5, 0.1, 3);
     // eigener Link für Rechner ohne Grafikkarte: ...?schule=1
-    if (/[?&]schule=1/.test(location.search)) { S.gfx = 'schule'; saveSettings(); }
+    if (/[?&]schule=1/.test(location.search)) { S.gfx = 'schule'; S.auto = false; saveSettings(); }
+    const gw = /[?&]gfx=(schule|niedrig|mittel|hoch)/.exec(location.search);   // Stufe per Link erzwingen
+    if (gw) { S.gfx = gw[1]; S.auto = false; saveSettings(); }
+    // Sonst gleich beim Start nachsehen, womit gezeichnet wird. Rechner ohne Grafikkarte
+    // melden sich als SwiftShader/llvmpipe/Basic Render – dann sofort auf Schul-PC stellen,
+    // BEVOR irgendetwas gebaut wird (sonst müsste die Seite neu geladen werden).
+    if (S.auto !== false) {
+      const karte = grafikName();
+      if (karte.schwach) { S.gfx = 'schule'; saveSettings(); schwacheKarte = karte.name; }
+      else if (S.gfx === 'schule') { S.gfx = 'mittel'; saveSettings(); }
+    }
     W.low = S.gfx === 'schule';
     if (W.low) renderer.shadowMap.enabled = false;   // muss VOR dem Bauen aus sein, sonst bleibt alles im Schatten
+    if (W.low) document.documentElement.classList.add('low');
     P.plan(renderer, S.gfx);                         // Farbraum/Belichtung ebenfalls vor dem Bauen festlegen
 
     addFlats();
@@ -377,6 +418,8 @@
     UI.el['btn-play'].textContent = anySave() ? 'Weiterspielen' : 'Spielen';
     UI.show('btn-new', hasSave());
     setState('menu');
+    if (schwacheKarte) setTimeout(() => UI.toast('Dieser Rechner zeichnet ohne Grafikkarte (' + schwacheKarte.slice(0, 40) +
+      '). Das Spiel läuft deshalb im Schul-Modus – umstellen in der Pause unter „Grafik".', 'gold', 9), 1200);
     // Start-Animation zu Ende laufen lassen (Klick überspringt sie)
     const ld = UI.el.loading, done = () => { ld.classList.add('out'); setTimeout(() => ld.classList.add('hidden'), 850); };
     if (TEST) ld.classList.add('hidden');
@@ -403,7 +446,7 @@
     UI.show('pause', s === 'pause'); UI.show('shop', s === 'shop');
     UI.show('hud', s === 'play' || s === 'shop' || s === 'pause' || s === 'wait' || s === 'map');
     showEl('globe-ui', s === 'globe'); showEl('cine', s === 'cut'); if (s !== 'shop') showEl('info', false);
-    if (s !== 'play') { fire = false; PL.keys = {}; PL.mdx = PL.mdy = 0; A.setJet(0); endEmote(); setEmoteMenu(false); }
+    if (s !== 'play') { fire = false; PL.keys = {}; PL.mdx = PL.mdy = 0; restDX = restDY = 0; A.setJet(0); endEmote(); setEmoteMenu(false); }
     if (s !== 'cut') { $('black').style.opacity = 0; $('flash').style.opacity = 0; }
     showEl('keys', s !== 'map');
     if (s === 'pause') { renderStats(); showEl('row-wipe', !MP.active); $('pause-sub').textContent = MP.guest ? 'Mehrspieler · Raum ' + MP.code + ' · Die Welt gehört ' + (MP.hostName || 'dem Gastgeber') + ' und wird dort gespeichert.' : MP.host ? 'Mehrspieler · Raum ' + MP.code + ' · Das Spiel läuft für die anderen weiter.' : 'Dein Fortschritt wird automatisch gespeichert.'; }
@@ -583,7 +626,7 @@
     e['set-music'].addEventListener('change', () => { S.music = e['set-music'].checked; A.setMusic(S.music); saveSettings(); });
     e['set-gfx'].addEventListener('change', () => {
       const vorher = S.gfx, jetzt = e['set-gfx'].value;
-      S.gfx = jetzt; saveSettings(); perfDone = true;
+      S.gfx = jetzt; S.auto = false; saveSettings(); perfDone = true;
       if ((vorher === 'schule') !== (jetzt === 'schule')) {   // Gelände und Shader werden neu gebaut
         save(); UI.toast('Grafik wird umgestellt – einen Moment …', '', 3);
         setTimeout(() => location.reload(), 400); return;
@@ -1150,8 +1193,10 @@
     if (autoT < 1.5) return;
     const fps = autoN / autoT; autoT = 0; autoN = 0;
     let p = autoPx;
-    if (fps < 24) p -= 0.05; else if (fps > 46) p += 0.05;
-    p = U.clamp(p, 0.22, 0.8);
+    // Band von 20 bis 32 Bildern/s: darunter gröber, darüber wieder feiner.
+    // Die obere Schwelle muss erreichbar sein, sonst bleibt die Auflösung unten kleben.
+    if (fps < 20) p -= 0.04; else if (fps > 32) p += 0.04;
+    p = U.clamp(p, 0.3, 0.9);
     if (Math.abs(p - autoPx) > 0.001) {
       autoPx = p; pxRatio = pixelRatio(); renderer.setPixelRatio(pxRatio); resize(false);
     }
@@ -1164,6 +1209,7 @@
   }
   LC.debug_view = () => outView;
   LC.debug_gfx = () => S.gfx;
+  LC.debug_maus = dt => { mausSchritt(dt); return { dx: PL.mdx, rest: restDX }; };
   LC.debug_riding = () => riding;
   LC.debug_ride = v => { if (v) startRide(v); else stopRide(true); };   // nur zum Testen
   function tubeArrive(n, g) { if (MP.guest) { tubeT = 1.2; return; } const v = Math.round(n * PRICE_N + g * PRICE_G); if (v > 0) { G.money += v; G.stats.earned += v; tubePaid += v; tubeT = 1.2; } }
@@ -1261,10 +1307,18 @@
         }
       }
     }
-    if (dt > 0.05) dt = 0.05; if (dt <= 0) dt = 0.001;
+    if (dt <= 0) dt = 0.001;
+    if (dt > 0.3) dt = 0.3;             // nach einem Hänger nicht die ganze Pause nachholen
     autoRes(dt);
+    if (state === 'play') mausSchritt(dt);   // mit der ECHTEN Bildzeit, nicht der des Teilschritts
     const pr = TEST && LC.prof, t0 = pr ? performance.now() : 0;
-    update(dt);
+    // Bei wenigen Bildern je Sekunde in Teilschritten rechnen: sonst läuft das Spiel in
+    // Zeitlupe (es wurde früher auf 0,05 s je Bild gedeckelt) und die Steuerung fühlt sich
+    // zäh an. Rechnen kostet nur ~0,8 ms je Schritt, das ist auch ohne Grafikkarte billig.
+    // Erst unterhalb von etwa 11 Bildern/s aufteilen und hoechstens dreimal: teilt man frueher,
+    // kostet das Rechnen mehr, die Bildrate faellt weiter und man teilt noch oefter.
+    const schritte = dt > 0.09 ? Math.min(3, Math.ceil(dt / 0.09)) : 1, h = dt / schritte;
+    for (let i = 0; i < schritte; i++) update(h);
     const t1 = pr ? performance.now() : 0;
     if (shadowFrames > 0) { shadowFrames--; renderer.shadowMap.needsUpdate = true; }
     if (state === 'globe' || (state === 'cut' && CS.view === 'globe')) P.render(renderer, GL.scene, GL.camera, null, null, time);

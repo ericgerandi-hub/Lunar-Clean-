@@ -98,6 +98,18 @@ Spielplan (alle Entscheidungen des Nutzers): https://claude.ai/artifact/FeVhH9CZ
   Vorher 0,0022 mit Regler 0,3–2,5: der KLEINSTE Wert entsprach 30 cm je 360° (bei 800 DPI), der Standard 9 cm – viel zu schnell.
   Jetzt 0,0009 mit Regler 0,1–3,0, Standard 0,5: 0,1 = 222 cm, 0,5 = 44 cm, 1,0 = 22 cm, 3,0 = 7 cm je 360°. Der Wert steht als Zahl neben dem Regler (`sens-val`).
   Alte Spielstände werden über `S.sv` einmalig auf 0,5 gesetzt, weil die alten Zahlen auf der neuen Skala etwas anderes bedeuten.
+- GRAFIK WIRD JETZT SELBST ERKANNT (seit 0.20.0): `grafikName()` in lc-main.js liest `WEBGL_debug_renderer_info` aus. Meldet sich die Karte als
+  swiftshader/llvmpipe/basic render/software oder fehlt WebGL 2, wird `S.gfx = 'schule'` gesetzt – VOR `W.build`, also ohne Neuladen.
+  `S.auto` (Standard true) schaltet das ab, sobald der Nutzer die Stufe selbst waehlt oder `?schule=1` / `?gfx=<stufe>` im Link steht.
+- MAUS BEI NIEDRIGER BILDRATE (seit 0.20.0): `mausSchritt(dt)` in lc-main.js, aufgerufen in `frame()` mit der ECHTEN Bildzeit (nicht der des Teilschritts!).
+  Ueber 20 Bildern/s ist k = 1, also nichts veraendert; darunter wird der Ruck auf mehrere Bilder verteilt
+  (gemessen, von 300 Mauspunkten: 60 fps → 300/0/0, 5 fps → 180/72/29/12, 3 fps → 152/76/38/19).
+- TEILSCHRITTE (seit 0.20.0): `frame()` teilt `dt` erst ab 0,09 s und hoechstens dreimal. Frueher war `dt` auf 0,05 gedeckelt → bei 5 Bildern/s lief
+  das Spiel in Zeitlupe. ACHTUNG: zu frueh oder zu oft teilen erzeugt eine Rueckkopplung (mehr Rechnen → weniger Bilder → noch mehr Teilen);
+  mit `Math.ceil(dt/0.05)` und 6 Schritten fiel die Bildrate messbar von 21 auf 16.
+- Die Aufloesungsregelung (`autoRes`) braucht eine ERREICHBARE obere Schwelle, sonst klebt sie am unteren Anschlag: jetzt Band 20–32 fps, Bereich 0,3–0,9.
+- WICHTIG beim Messen: die Sandbox bekommt bei jedem Neustart andere Rechenleistung. Zahlen aus verschiedenen Sitzungen NICHT vergleichen,
+  immer beide Stufen direkt nacheinander messen (`?gfx=mittel` gegen `?gfx=schule`). Am 7.12.26 gemessen: 0,9 fps gegen 18,2 fps.
 - SCHULMODUS (seit 0.19.0, für Rechner ohne Grafikkarte): `S.gfx === 'schule'`, per Link `?schule=1` oder in den Einstellungen; Umschalten lädt die Seite neu (Gelände und Shader werden neu gebaut).
   Gemessen in der Sandbox (SwiftShader, 1280×720): 1,15 FPS normal → rund 25 FPS. Der Engpass ist die Füllrate, NICHT Rechnen oder Dreiecke
   (Profiler: `LC.prof = {rechnen:0,zeichnen:0,n:0}` im Testmodus → beides nur 0,8 ms/Bild). Darum regelt `autoRes` in lc-main.js die Auflösung
