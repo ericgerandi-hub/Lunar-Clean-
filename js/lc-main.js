@@ -4,7 +4,7 @@
    ========================================================= */
 (function (LC) {
   const U = LC.U, W = LC.World, D = LC.Dust, B = LC.Base, PL = LC.Player, V = LC.Vacuum, P = LC.Post, A = LC.Audio, UI = LC.UI, SK = LC.Sacks, BG = LC.Buggy, AV = LC.Avatar, GL = LC.Globe, CS = LC.Cutscene, MP = LC.MP, RB = LC.Robots, GD = LC.Glider, BD = LC.Build;
-  const VERSION = '0.20.1';                 // nach jeder Änderung hochzählen
+  const VERSION = '0.21.0';                 // nach jeder Änderung hochzählen
   const SAVE_KEY = 'lunarclean_save_v1', SET_KEY = 'lunarclean_settings_v1';
   const DONE_AT = 0.9995;                  // Sektor gilt erst als fertig, wenn die Anzeige 100 % zeigt
   const PRICE_N = 2, PRICE_G = 15;         // ¢ pro kg: normaler Staub / Glitzerstaub
@@ -94,7 +94,7 @@
     G.stats = { kg: 0, earned: 0, time: 0, sold: 0, sectorDone: false, sector2Done: false, sec2Seen: false, intro: false, mapSeen: false, emoted: false };
     G.stage = 0;
   }
-  const S = { sens: 0.5, sv: 2, vol: 0.7, music: true, gfx: 'mittel', auto: true, full: true, name: '', slot: 1 };
+  const S = { sens: 0.5, sv: 2, vol: 0.7, music: true, gfx: 'mittel', auto: true, ziel: 'fluessig', full: true, name: '', slot: 1 };
   // mehrere Spielstände: Platz 1 benutzt den alten Schlüssel, damit vorhandene Spielstände bleiben
   const SLOTS = 3, slotKey = n => (n === 1 ? SAVE_KEY : SAVE_KEY + '_s' + n);
   const val = id => UP[id].vals[G.up[id]];
@@ -602,6 +602,8 @@
       if (performance.now() - wipeArmed < 4000) { newGame(); e['btn-wipe'].textContent = 'Löschen und neu anfangen'; wipeArmed = 0; shadowFrames = 3; startPlay(true); }
       else { wipeArmed = performance.now(); e['btn-wipe'].textContent = 'Wirklich löschen? Nochmal klicken'; setTimeout(() => { e['btn-wipe'].textContent = 'Löschen und neu anfangen'; }, 4000); }
     });
+    e['set-ziel'].value = S.ziel === 'scharf' ? 'scharf' : 'fluessig';
+    e['set-ziel'].addEventListener('change', () => { S.ziel = e['set-ziel'].value; saveSettings(); });
     e['set-sens'].value = S.sens; showSens(); e['set-vol'].value = S.vol; e['set-music'].checked = S.music; e['set-gfx'].value = S.gfx;
     e['set-sens'].addEventListener('input', () => { S.sens = +e['set-sens'].value; PL.sens = S.sens; showSens(); saveSettings(); });
     e['set-vol'].addEventListener('input', () => { S.vol = +e['set-vol'].value; A.setVolume(S.vol); saveSettings(); });
@@ -1170,18 +1172,22 @@
 
   // Aussenansicht (Taste V): Kamera hinter Fahrzeug oder Figur
   let outView = false, walkPh = 0, camRefresh = null;
-  // Schulmodus: die Auflösung regelt sich selbst auf etwa 30 Bilder/s ein
-  let autoPx = 0.45, autoT = 0, autoN = 0;
+  // Schulmodus: die Auflösung regelt sich selbst ein. Zielband hoch angesetzt (35 statt 25),
+  // weil die spürbare Verzögerung zwischen Maus und Bild direkt an der Bildrate hängt:
+  // bei 20 Bildern/s sind das rund 150 ms, bei 35 nur noch die Hälfte. Lieber etwas
+  // weicheres Bild als eine Steuerung, die hinterherläuft.
+  let autoPx = 0.4, autoT = 0, autoN = 0;
   function autoRes(dt) {
     if (S.gfx !== 'schule' || !autoPx || state !== 'play') return;
     autoT += dt; autoN++;
-    if (autoT < 1.5) return;
+    if (autoT < 0.8) return;        // schnell einregeln, damit es gleich passt
     const fps = autoN / autoT; autoT = 0; autoN = 0;
     let p = autoPx;
-    // Band von 20 bis 32 Bildern/s: darunter gröber, darüber wieder feiner.
+    // Band von 30 bis 46 Bildern/s: darunter gröber, darüber wieder feiner.
     // Die obere Schwelle muss erreichbar sein, sonst bleibt die Auflösung unten kleben.
-    if (fps < 20) p -= 0.04; else if (fps > 32) p += 0.04;
-    p = U.clamp(p, 0.25, 0.9);
+    const scharf = S.ziel === 'scharf';
+    if (fps < (scharf ? 20 : 30)) p -= 0.04; else if (fps > (scharf ? 32 : 46)) p += 0.04;
+    p = U.clamp(p, 0.2, 0.9);
     if (Math.abs(p - autoPx) > 0.001) {
       autoPx = p; pxRatio = pixelRatio(); renderer.setPixelRatio(pxRatio); resize(false);
     }

@@ -98,6 +98,11 @@ Spielplan (alle Entscheidungen des Nutzers): https://claude.ai/artifact/FeVhH9CZ
   Vorher 0,0022 mit Regler 0,3–2,5: der KLEINSTE Wert entsprach 30 cm je 360° (bei 800 DPI), der Standard 9 cm – viel zu schnell.
   Jetzt 0,0009 mit Regler 0,1–3,0, Standard 0,5: 0,1 = 222 cm, 0,5 = 44 cm, 1,0 = 22 cm, 3,0 = 7 cm je 360°. Der Wert steht als Zahl neben dem Regler (`sens-val`).
   Alte Spielstände werden über `S.sv` einmalig auf 0,5 gesetzt, weil die alten Zahlen auf der neuen Skala etwas anderes bedeuten.
+- "ICH DREHE MICH WEITER, OHNE DIE MAUS ZU BEWEGEN" (Nutzer, 7.12.26) ist KEIN Drift im Code: nachgeprueft, es gibt keine Stelle, die yaw/pitch
+  fortschreibt, `PL.mdx` wird in jedem Pfad genullt, und die Glaettung war zu dem Zeitpunkt live schon raus. Es ist VERZOEGERUNG:
+  bei 20 fps liegen rund 150 ms zwischen Handbewegung und Bild. Einzige Abhilfe ist eine hoehere Bildrate.
+  Darum zielt `autoRes` im Schulmodus seit 0.21.0 auf 30-46 fps statt 20-32 und regelt alle 0,8 s statt 1,5 s nach.
+  Neue Einstellung `S.ziel` ('fluessig' | 'scharf', Auswahlfeld `set-ziel`): gemessen 33,5 fps bei 0,28 gegen 26,4 fps bei 0,32 Aufloesung.
 - WORAN ES WIRKLICH HAENGT (gemessen 7.12.26, Blickrichtung im Schulmodus): Himmel 59 fps, nach oben 49, auf den Boden 29, HORIZONT 23.
   Der Horizont ist der schlimmste Fall, weil dort die gestreckten Fernringe dasselbe Pixel immer wieder fuellen. Shader und Dreiecke sind es NICHT
   (Normal-Map weglassen brachte 3 %). Was half: kein `discard` im Schulmodus (schaltet die fruehe Tiefenpruefung wieder an) und nur das Gitter des
