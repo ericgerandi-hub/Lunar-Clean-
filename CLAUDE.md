@@ -103,6 +103,27 @@ Spielplan (alle Entscheidungen des Nutzers): https://claude.ai/artifact/FeVhH9CZ
   bei 20 fps liegen rund 150 ms zwischen Handbewegung und Bild. Einzige Abhilfe ist eine hoehere Bildrate.
   Darum zielt `autoRes` im Schulmodus seit 0.21.0 auf 30-46 fps statt 20-32 und regelt alle 0,8 s statt 1,5 s nach.
   Neue Einstellung `S.ziel` ('fluessig' | 'scharf', Auswahlfeld `set-ziel`): gemessen 33,5 fps bei 0,28 gegen 26,4 fps bei 0,32 Aufloesung.
+- DER BODEN-SHADER WAR ALLES (gemessen 14.12.26, Schulmodus, Horizont, SwiftShader). Bei 256x144 Bildpunkten:
+  normal 35,8 fps - ohne Himmel 33,8 - Boden mit einfachstem Material 59,3 - leere Szene 60,3.
+  Himmel, Dreiecke und Zeichenaufrufe kosten also NICHTS; es war allein der Boden. Bei 576x324:
+  Phong + Normal-Map (alt) 15,6 fps | Phong OHNE Normal-Map 17,4 | Basic + eigene Sonne (jetzt) 24,2.
+  Also war NICHT die Normal-Map der Hauptposten (nur 1,8 fps), sondern die LICHTER-SCHLEIFE von three.js.
+  Darum seit 0.22.0: Schul-Boden = MeshBasicMaterial, Beleuchtung von Hand (ein dot gegen W.SUN_DIR,
+  Uniformen uSun/uSunC/uAmb in W.gu, gepflegt in W.setTime). Mit Aufloesungsregelung gemessen:
+  vorher 37,5 fps bei 409x230, jetzt 41,4 fps bei 614x345 - gleiche Fluessigkeit bei 2,25-mal so vielen Bildpunkten.
+- LICHTER IM SCHUL-BODEN: weil der eigene Shader die three.js-Lichter nicht kennt, sucht `W.nahLichter(camera)`
+  (lc-world.js, aus `W.update`) die vier naechsten Lampen mit Wirkung - Helmlampe, Lichtmasten, Basis, Scheinwerfer -
+  und gibt sie als uLP/uLC/uLD/uLR weiter. Die Schleife im Shader haengt an `uLAny`; ueber `W.sunK > 0.62` bleibt
+  sie tagsueber aus und kostet dann nichts (gemessen: Nacht 25,0 fps gegen Tag 24,6 - kein Unterschied).
+  Neue Lampenarten brauchen nichts: sie werden per `scene.traverse` gefunden (alle 20 Bilder neu eingesammelt).
+- KOERNUNG OHNE ABLEITUNGEN: `perturbNormal2Arb` braucht dFdx/dFdy und zwingt den Software-Rasterisierer zu
+  2x2-Bloecken. Im Schulmodus wird die Normal-Map stattdessen direkt auf die Normale addiert
+  (`normalize(vNrm + vec3(bmp.x, 0.0, bmp.y) * ...)`) - der Boden liegt fast waagerecht, das reicht optisch.
+  Die Koernung fuer die Farbe kommt aus DERSELBEN Abfrage (`bmp.x`), nicht aus einer zweiten Rausch-Textur.
+- DIREKTES ZEICHNEN WAR 1,67-MAL ZU DUNKEL (behoben 0.22.0): der Nachbearbeitungs-Shader rechnet
+  `aces(c * exposure / 0.6)`, `P.plan` stellte beim direkten Weg aber nur `exposure` ein. Betraf den Schulmodus
+  UND den Notfallweg ohne Float-Texturen. Jetzt `P.exposure / 0.6` - zu Hause (mit Nachbearbeitung) aendert sich nichts,
+  nachgemessen: groesste Abweichung 3 von 255.
 - WORAN ES WIRKLICH HAENGT (gemessen 7.12.26, Blickrichtung im Schulmodus): Himmel 59 fps, nach oben 49, auf den Boden 29, HORIZONT 23.
   Der Horizont ist der schlimmste Fall, weil dort die gestreckten Fernringe dasselbe Pixel immer wieder fuellen. Shader und Dreiecke sind es NICHT
   (Normal-Map weglassen brachte 3 %). Was half: kein `discard` im Schulmodus (schaltet die fruehe Tiefenpruefung wieder an) und nur das Gitter des

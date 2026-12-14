@@ -21,7 +21,11 @@
     // Im Schulmodus wird direkt gezeichnet: HDR-Ziel, Bloom und Filmkurve kosten mehrere Vollbild-Durchgaenge.
     P.want = quality !== 'schule' && renderer.capabilities.isWebGL2 && !!renderer.extensions.get('EXT_color_buffer_float') && !/[?&]nopost/.test(location.search);
     if (P.want) { renderer.toneMapping = THREE.NoToneMapping; renderer.outputEncoding = THREE.LinearEncoding; }
-    else { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = P.exposure; renderer.outputEncoding = THREE.sRGBEncoding; }
+    else {
+      // Der Nachbearbeitungs-Shader rechnet aces(c * exposure / 0.6). Wer direkt zeichnet, muss
+      // dieselbe Helligkeit einstellen, sonst ist das Bild 1,67-mal zu dunkel (war bis 0.21.0 so).
+      renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = P.exposure / 0.6; renderer.outputEncoding = THREE.sRGBEncoding;
+    }
     return P.want;
   };
   P.init = function (renderer, w, h, quality) {

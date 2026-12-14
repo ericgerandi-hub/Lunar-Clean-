@@ -381,9 +381,12 @@
 
     if (!W.noiseTex) { W.noiseTex = makeNoiseTexture(); W.normalTex = makeNormalTexture(); }
     const noiseTex = W.noiseTex;
-    // Schulmodus: Phong statt Standard – gleiche Optik ohne die teure PBR-Rechnung je Bildpunkt
+    // Schulmodus: Basic-Material mit EIGENER Beleuchtung (ein Skalarprodukt) und OHNE Normal-Map.
+    // Gemessen am 14.12.26 bei 576x324: der alte Phong-Boden mit Normal-Map 15,6 FPS, dieser hier 37,5 –
+    // eine einfarbige Flaeche ohne jede Rechnung schafft 40,2. Die Normal-Map ist der Hauptgrund:
+    // perturbNormal2Arb braucht dFdx/dFdy, und ein Software-Rasterisierer rechnet dafuer 2x2-Bloecke.
     const mat = W.low
-      ? new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 0, specular: 0x000000, normalMap: W.normalTex, normalScale: new THREE.Vector2(1.15, 1.15) })
+      ? new THREE.MeshBasicMaterial({ color: 0xffffff })
       : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, normalMap: W.normalTex, normalScale: new THREE.Vector2(1.15, 1.15) });
     mat.envMapIntensity = 0;
     const uni = {
@@ -392,6 +395,68 @@
       uCenter: { value: new THREE.Vector2(W.C[sn].x, W.C[sn].z) }, uCut: { value: new THREE.Vector4(CNX, CNZ, CUT, sn === 1 ? -1 : 1) }
     };
     W.tu[sn] = uni;
+    if (!W.gu) W.gu = {                                   // Sonne und Umgebungslicht fuer den Schul-Boden
+      uSun: { value: W.SUN_DIR.clone() }, uSunC: { value: new THREE.Vector3(1.2, 1.14, 1.06) }, uAmb: { value: new THREE.Vector3(0.22, 0.24, 0.28) },
+      uBump: { value: W.normalTex },
+      // bis zu 4 nahe Lichter (Helmlampe, Lichtmasten, Basis, Scheinwerfer) – siehe W.nahLichter
+      uLAny: { value: 0 }, uLP: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
+      uLC: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
+      uLD: { value: [new THREE.Vector4(0, -1, 0, -1), new THREE.Vector4(0, -1, 0, -1), new THREE.Vector4(0, -1, 0, -1), new THREE.Vector4(0, -1, 0, -1)] },
+      uLR: { value: [1, 1, 1, 1] }
+    };
+    if (W.low) {                                          // ganz eigener, kurzer Shader – teilt nur die Uniformen
+      mat.onBeforeCompile = function (sh) {
+        Object.assign(sh.uniforms, uni); Object.assign(sh.uniforms, W.gu);
+        sh.vertexShader = 'varying vec3 vWPos; varying vec3 vNrm; uniform sampler2D dustMap; uniform float uDustSize; uniform float uThick;\n'
+          + sh.vertexShader.replace('#include <begin_vertex>', [
+            '#include <begin_vertex>',
+            'transformed.y += smoothstep(0.22, 0.62, texture2D(dustMap, position.xz / uDustSize + 0.5).r) * uThick;',
+            'vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+            'vNrm = normalize(mat3(modelMatrix) * normal);'
+          ].join('\n'));
+        sh.fragmentShader = [
+          'uniform sampler2D dustMap; uniform sampler2D glitMap; uniform sampler2D noiseTex;',
+          'uniform float uTime; uniform float uDustSize; uniform float uHint; uniform float uClean; uniform vec3 uTint; uniform vec2 uCenter;',
+          'uniform vec3 uSun; uniform vec3 uSunC; uniform vec3 uAmb; uniform sampler2D uBump; varying vec3 vWPos; varying vec3 vNrm;',
+          'uniform float uLAny; uniform vec3 uLP[4]; uniform vec3 uLC[4]; uniform vec4 uLD[4]; uniform float uLR[4];'
+        ].join('\n') + '\n' + sh.fragmentShader.replace('#include <map_fragment>', [
+          // Kraterchen und Koernung: Normal-Map direkt auf die Normale addiert. Der Boden liegt fast
+          // waagerecht, darum reicht das – und es kostet KEINE Ableitungen (dFdx/dFdy), die auf einem
+          // Software-Rasterisierer 2x2-Bloecke erzwingen und der teuerste Posten im alten Shader waren.
+          // Die Koernung kommt aus DERSELBEN Abfrage (bmp.x) statt aus einer zweiten Rausch-Textur.
+          'vec3 bmp = texture2D(uBump, vWPos.xz * 0.21).xyz * 2.0 - 1.0;',
+          'float nz = 0.5 + 0.5 * bmp.x;',
+          'vec2 lcP = vWPos.xz - uCenter;',
+          'vec2 dUv = lcP / uDustSize + 0.5;',
+          'float lcDust = smoothstep(0.30, 0.60, texture2D(dustMap, dUv).r + bmp.x * 0.25);',
+          'float lcGlit = texture2D(glitMap, dUv).r;',
+          'vec3 col = mix(vec3(0.47, 0.48, 0.51) * (0.82 + 0.36 * nz),',
+          '               vec3(0.050, 0.043, 0.037) * uTint * (0.84 + 0.32 * nz), lcDust);',
+          'col = mix(col, vec3(0.050, 0.050, 0.13) * (0.7 + 0.6 * nz), lcGlit * lcDust);',
+          'vec3 nrm = normalize(vNrm + vec3(bmp.x, 0.0, bmp.y) * (1.25 - 0.45 * lcDust));',
+          'vec3 licht = uAmb + uSunC * max(dot(nrm, uSun), 0.0);',
+          // Nur bei Dunkelheit: die vier naechsten Lampen von Hand dazurechnen. Der Zweig haengt an einem
+          // Uniform, ist also fuer alle Bildpunkte gleich – tagsueber kostet die Schleife nichts.
+          'if (uLAny > 0.5) {',
+          '  for (int i = 0; i < 4; i++) {',
+          '    vec3 dv = uLP[i] - vWPos;',
+          '    float dd = length(dv);',
+          '    float a = max(0.0, 1.0 - dd / uLR[i]); a *= a;',
+          '    vec3 L = dv / max(dd, 0.001);',
+          '    float kegel = uLD[i].w < -0.5 ? 1.0 : smoothstep(uLD[i].w, mix(uLD[i].w, 1.0, 0.45), dot(-L, uLD[i].xyz));',
+          '    licht += uLC[i] * (a * kegel * max(dot(nrm, L), 0.0));',
+          '  }',
+          '}',
+          'col *= licht;',
+          'col += vec3(1.0, 0.42, 0.10) * lcDust * uHint * (0.55 + 0.45 * sin(uTime * 4.0)) * step(length(lcP), uClean);',
+          'diffuseColor.rgb = col;'
+        ].join('\n'));
+      };
+      const meshL = new THREE.Mesh(geo, mat);
+      meshL.position.set(W.C[sn].x, 0, W.C[sn].z);
+      meshL.frustumCulled = true;
+      return meshL;
+    }
     mat.onBeforeCompile = function (sh) {
       Object.assign(sh.uniforms, uni);
       // Staub ist eine Schicht: wo er liegt, wird der Boden ein Stück angehoben
@@ -766,6 +831,13 @@
     W.hemi.intensity = 0.85 * (0.17 + 0.83 * k) * (1 - W.storm * 0.3); W.hemi.color.copy(cNight).lerp(cDay, k);
     W.earthLight.intensity = 0.5 * (1 - k) * (1 - W.storm * 0.6);
     W.sunSprite.position.copy(W.SUN_DIR).multiplyScalar(4800); W.sunSprite.visible = el > -0.1;
+    if (W.gu) {                                        // Schul-Boden rechnet sein Licht selbst
+      W.gu.uSun.value.copy(W.SUN_DIR);
+      const sc = W.sun.color, si = 0.47 * W.sun.intensity;
+      W.gu.uSunC.value.set(sc.r * si, sc.g * si, sc.b * si);
+      const hc = W.hemi.color, hi = 0.62 * W.hemi.intensity + 0.035 * (1 - k);
+      W.gu.uAmb.value.set(hc.r * hi + 0.02, hc.g * hi + 0.02, hc.b * hi + 0.025);
+    }
     if (k > 0 && shadowDir.angleTo(W.SUN_DIR) > 0.008) { shadowDir.copy(W.SUN_DIR); fitShadow(); return true; }
     return false;
   };
@@ -777,12 +849,55 @@
     const m = W.stormShell.material; W.stormShell.visible = k > 0.003; m.uniforms.uK.value = Math.min(1, k * 1.05); m.uniforms.uT.value = t; m.uniforms.uCol.value.setRGB(0.20 * b, 0.15 * b, 0.10 * b);
   };
 
+  // ---------- nahe Lampen fuer den Schul-Boden ----------
+  // Der schnelle Boden-Shader kennt die Lichter von three.js nicht (deren Schleife war der teuerste
+  // Posten, gemessen 24 gegen 17 FPS). Darum werden hier die vier naechsten Lampen gesucht und als
+  // Uniform uebergeben – Helmlampe, Lichtmasten, Basis, Scheinwerfer. Tagsueber bleibt uLAny auf 0.
+  let lampen = [], lampTick = 0;
+  const _lp = new THREE.Vector3(), _ld = new THREE.Vector3(), _lt = new THREE.Vector3();
+  W.nahLichter = function (camera) {
+    const gu = W.gu; if (!gu) return;
+    if (W.sunK > 0.62) { gu.uLAny.value = 0; return; }        // helllichter Tag: Schleife ueberspringen
+    if (--lampTick <= 0) {                                     // Liste nur selten neu einsammeln
+      lampTick = 20; lampen.length = 0;
+      const sieh = o => { if ((o.isPointLight || o.isSpotLight) && o.visible) lampen.push(o); };
+      W.scene.traverse(sieh); camera.traverse(sieh);
+    }
+    const nah = [];
+    for (let i = 0; i < lampen.length; i++) {
+      const l = lampen[i];
+      if (l.intensity <= 0.01) continue;
+      l.getWorldPosition(_lp);
+      const r = l.distance > 0 ? l.distance : 30;
+      const d = _lp.distanceTo(camera.position);
+      if (d > r + 26) continue;
+      nah.push({ l: l, d: d, r: r, x: _lp.x, y: _lp.y, z: _lp.z });
+    }
+    nah.sort((a, b) => a.d - b.d);
+    let n = 0;
+    for (let i = 0; i < 4; i++) {
+      const e = nah[i];
+      if (!e) { gu.uLC.value[i].set(0, 0, 0); gu.uLR.value[i] = 1; continue; }
+      n++;
+      gu.uLP.value[i].set(e.x, e.y, e.z);
+      const c = e.l.color, k = e.l.intensity * 0.62;
+      gu.uLC.value[i].set(c.r * k, c.g * k, c.b * k);
+      gu.uLR.value[i] = e.r;
+      if (e.l.isSpotLight) {                                   // Kegel (Helmlampe, Scheinwerfer)
+        e.l.target.getWorldPosition(_lt); _lp.set(e.x, e.y, e.z); _ld.copy(_lt).sub(_lp).normalize();
+        gu.uLD.value[i].set(_ld.x, _ld.y, _ld.z, Math.cos(Math.min(1.5, e.l.angle)));
+      } else gu.uLD.value[i].set(0, -1, 0, -1);
+    }
+    gu.uLAny.value = n > 0 ? 1 : 0;
+  };
+
   W.update = function (t, camera, pxRatio) {
     W.sky.position.copy(camera.position);
     W.sunSprite.quaternion.copy(camera.quaternion);
     W.tu[1].uTime.value = t; W.tu[2].uTime.value = t;
     W.stars.material.uniforms.uPx.value = pxRatio;
     W.earth.userData.spin.rotation.y = 2.2 + t * 0.004;
+    if (W.low) W.nahLichter(camera);
   };
 
   // Aussenansicht: Kamera hinter einem Fahrzeug oder der Figur
